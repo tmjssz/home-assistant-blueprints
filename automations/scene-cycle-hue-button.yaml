@@ -429,14 +429,16 @@ action:
                                           transition: 0
                             - stop: Button released
                         # Maximum reached: blink quickly. Releasing the button meanwhile keeps the lights at
-                        # maximum brightness.
+                        # maximum brightness. The blink dips to the minimum brightness instead of turning the
+                        # lights off, because some lights fade slowly on off/on commands.
                         - repeat:
                             count: "{{ dim_blink_count }}"
                             sequence:
-                              - service: light.turn_off
+                              - service: light.turn_on
                                 target:
                                   entity_id: "{{ dim_lights }}"
                                 data:
+                                  brightness: "{{ dim_floor }}"
                                   transition: 0
                               - delay:
                                   milliseconds: "{{ dim_blink_ms }}"
