@@ -3,7 +3,7 @@ blueprint:
   description: |
     Switch between multiple scenes on Philips Hue Smart button clicks.
 
-    ℹ️ **Version**: 2026.12.4
+    ℹ️ **Version**: 2026.12.3
 
     🐈‍⬛ **GitHub**: https://github.com/tmjssz/home-assistant-blueprints
 
@@ -299,12 +299,8 @@ action:
                       dim_lights: "{{ dim_lights_on if dim_lights_on | count > 0 else target_lights }}"
                       dim_min_brightness: "{{ (dim_lights_on | map('state_attr', 'brightness') | map('int') | min) if dim_lights_on | count > 0 else dim_floor }}"
                       dim_max_brightness: "{{ (dim_lights_on | map('state_attr', 'brightness') | map('int') | max) if dim_lights_on | count > 0 else dim_floor }}"
-                      # Dim up if there is more room upwards than downwards (measured on the dimming
-                      # curve), otherwise dim down.
-                      dim_direction: >-
-                        {%- set low = ((dim_floor + dim_max_brightness - dim_min_brightness) / 255) ** (1 / dim_curve) -%}
-                        {%- set pos = (dim_max_brightness / 255) ** (1 / dim_curve) -%}
-                        {{ 1 if (1 - pos) > (pos - low) else -1 }}
+                      # Dim up if there is more room upwards than downwards, otherwise dim down.
+                      dim_direction: "{{ 1 if (255 - dim_max_brightness) > (dim_min_brightness - dim_floor) else -1 }}"
                   - if:
                       - condition: template
                         value_template: "{{ dim_lights_on | count == 0 }}"
@@ -323,22 +319,21 @@ action:
                       sequence:
                         - variables:
                             dim_step_delta: >-
-                              {%- macro level(steps) -%}
-                                {#- Position on a curve from 0 (off) to 1 (max): brightness = 255 * position ^ dim_curve.
-                                    The brightest light is used as reference; the darkest light must not go below dim_floor. -#}
-                                {%- set low = ((dim_floor + dim_max_brightness - dim_min_brightness) / 255) ** (1 / dim_curve) -%}
-                                {%- set ns = namespace(pos=(dim_max_brightness / 255) ** (1 / dim_curve), dir=dim_direction) -%}
-                                {%- for _ in range(steps) if low < 1 -%}
+                              {%- macro offset(steps) -%}
+                                {%- set low = dim_floor - dim_min_brightness -%}
+                                {%- set high = 255 - dim_max_brightness -%}
+                                {%- set ns = namespace(pos=0, dir=dim_direction) -%}
+                                {%- for _ in range(steps) if high > low -%}
                                   {%- set ns.pos = ns.pos + ns.dir * dim_step -%}
-                                  {%- if ns.pos >= 1 -%}
-                                    {%- set ns.pos = 1 -%}{%- set ns.dir = -1 -%}
+                                  {%- if ns.pos >= high -%}
+                                    {%- set ns.pos = high -%}{%- set ns.dir = -1 -%}
                                   {%- elif ns.pos <= low -%}
                                     {%- set ns.pos = low -%}{%- set ns.dir = 1 -%}
                                   {%- endif -%}
                                 {%- endfor -%}
-                                {{- (255 * ns.pos ** dim_curve) | round | int -}}
+                                {{- ns.pos -}}
                               {%- endmacro -%}
-                              {{ level(repeat.index) | int - level(repeat.index - 1) | int }}
+                              {{ offset(repeat.index) | int - offset(repeat.index - 1) | int }}
                         - if:
                             - condition: template
                               value_template: "{{ dim_step_delta | int != 0 }}"
@@ -410,14 +405,11 @@ variables:
   target_lights: "{{ area_entities(target_area) | select('match', '^light\\..+') | list }}"
   target_lights_on: "{{ expand(target_lights) | selectattr('state', 'eq', 'on') | list }}"
   is_light_off: "{{ target_lights_on | count == 0 }}"
-  # Long press dimming: dimming follows a curve (brightness = position ^ dim_curve), so it changes
-  # slowly at low and faster at high brightness. dim_step is the change of the position (0-1) per
-  # "long press" event, dim_interval the transition per step in seconds (about the interval of
-  # the repeated events), dim_floor the lowest brightness (0-255), dim_hold_timeout the seconds
-  # without a further "long press" event after which the button counts as released, and
-  # dim_max_steps a safety limit for the number of steps.
-  dim_step: 0.11
-  dim_curve: 2
+  # Long press dimming: brightness change per "long press" event (0-255), transition per step in
+  # seconds (about the interval of the repeated events), lowest brightness, seconds without a
+  # further "long press" event after which the button counts as released, and a safety limit
+  # for the number of steps.
+  dim_step: 20
   dim_interval: 0.8
   dim_floor: 3
   dim_hold_timeout: 1.5
