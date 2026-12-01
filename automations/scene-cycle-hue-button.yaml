@@ -3,7 +3,7 @@ blueprint:
   description: |
     Switch between multiple scenes on Philips Hue Smart button clicks.
 
-    ℹ️ **Version**: 2026.12.7
+    ℹ️ **Version**: 2026.12.8
 
     🐈‍⬛ **GitHub**: https://github.com/tmjssz/home-assistant-blueprints
 
@@ -308,6 +308,8 @@ action:
                   - variables:
                       dim_lights_on: "{{ expand(target_lights) | selectattr('state', 'eq', 'on') | selectattr('attributes.brightness', 'defined') | rejectattr('attributes.brightness', 'none') | map(attribute='entity_id') | list }}"
                       dim_lights: "{{ dim_lights_on if dim_lights_on | count > 0 else target_lights }}"
+                      # If all lights are already at maximum brightness, start directly from the minimum.
+                      dim_start_from_min: "{{ dim_lights_on | count == 0 or dim_lights_on | map('state_attr', 'brightness') | map('int', 0) | min >= 255 }}"
                       # Brightness change per second.
                       dim_rate: "{{ (255 - dim_floor) / ([dim_duration | float(6), 0.5] | max) }}"
                   - if:
@@ -329,7 +331,7 @@ action:
                       sequence:
                         - if:
                             - condition: template
-                              value_template: "{{ repeat.index > 1 }}"
+                              value_template: "{{ repeat.index > 1 or (dim_start_from_min and dim_lights_on | count > 0) }}"
                           then:
                             - service: light.turn_on
                               target:
@@ -342,7 +344,7 @@ action:
                             dim_start: >-
                               {%- set ns = namespace(items=[]) -%}
                               {%- for light in dim_lights -%}
-                                {%- set b = state_attr(light, 'brightness') if repeat.index == 1 and dim_lights_on | count > 0 else dim_floor -%}
+                                {%- set b = state_attr(light, 'brightness') if repeat.index == 1 and not dim_start_from_min else dim_floor -%}
                                 {%- set ns.items = ns.items + [[light, [b | int(0), dim_floor] | max]] -%}
                               {%- endfor -%}
                               {{ ns.items }}
