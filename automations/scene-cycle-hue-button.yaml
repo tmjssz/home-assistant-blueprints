@@ -3,7 +3,7 @@ blueprint:
   description: |
     Switch between multiple scenes on Philips Hue Smart button clicks.
 
-    ℹ️ **Version**: 2026.12.5
+    ℹ️ **Version**: 2026.12.6
 
     🐈‍⬛ **GitHub**: https://github.com/tmjssz/home-assistant-blueprints
 
@@ -12,7 +12,7 @@ blueprint:
     - Cycles through multiple scenes on consecutive button presses
     - Start the cycle with the first scene or the last active scene when the lights are off
     - Start cycle with the last active scene and reset to the first one on the next button press
-    - Smoothly brighten the lights that are on while holding the button (at maximum brightness they blink for 3 seconds and then start over from the minimum if you keep holding), or turn off all lights completely on long button press
+    - Smoothly brighten the lights that are on while holding the button (at maximum brightness they blink briefly and then start over from the minimum if you keep holding), or turn off all lights completely on long button press
     - Custom actions
 
     ## How to use
@@ -321,7 +321,7 @@ action:
                           brightness: "{{ dim_floor }}"
                           transition: 0
                   # Cycle: get brighter while the button is held. When the maximum is reached, the lights
-                  # blink for about 3 seconds. If the button is still held, start over from the minimum.
+                  # blink quickly. If the button is still held, start over from the minimum.
                   - repeat:
                       while:
                         - condition: template
@@ -410,8 +410,8 @@ action:
                                           brightness: "{{ dim_reached }}"
                                           transition: 0
                             - stop: Button released
-                        # Maximum reached: blink for about 3 seconds. Releasing the button meanwhile keeps
-                        # the lights at maximum brightness.
+                        # Maximum reached: blink quickly. Releasing the button meanwhile keeps the lights at
+                        # maximum brightness.
                         - repeat:
                             count: "{{ dim_blink_count }}"
                             sequence:
@@ -421,7 +421,7 @@ action:
                                 data:
                                   transition: 0
                               - delay:
-                                  milliseconds: 400
+                                  milliseconds: "{{ dim_blink_ms }}"
                               - service: light.turn_on
                                 target:
                                   entity_id: "{{ dim_lights }}"
@@ -435,7 +435,7 @@ action:
                                     type: remote_button_long_release
                                     subtype: turn_on
                                 timeout:
-                                  milliseconds: 600
+                                  milliseconds: "{{ dim_blink_ms }}"
                                 continue_on_timeout: true
                               - if:
                                   - condition: template
@@ -508,8 +508,10 @@ variables:
   # after which the button counts as released.
   dim_floor: 3
   dim_hold_timeout: 1.5
-  # Number of blinks (about 1 second each) at maximum brightness before starting over from the
-  # minimum, and safety limit for the number of dimming cycles while the button is held.
-  dim_blink_count: 3
+  # Number of blinks at maximum brightness before starting over from the minimum, duration of
+  # each off and on phase of a blink in milliseconds, and safety limit for the number of dimming
+  # cycles while the button is held.
+  dim_blink_count: 2
+  dim_blink_ms: 200
   dim_max_cycles: 5
   button_press_timeout_seconds: "{{ [button_press_timeout.hours * 3600, button_press_timeout.minutes * 60, button_press_timeout.seconds] | sum }}"
