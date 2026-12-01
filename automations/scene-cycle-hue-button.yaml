@@ -154,6 +154,15 @@ blueprint:
           step: 0.5
           unit_of_measurement: s
           mode: slider
+    dim_no_blink_lights:
+      name: Lights that should not blink (optional)
+      description: These lights are dimmed as usual, but do not blink at maximum brightness. Useful for lights that react slowly to quick brightness changes. Only used with the "Dim lights" long press action.
+      default: []
+      selector:
+        entity:
+          filter:
+            - domain: light
+          multiple: true
     action_double_press:
       name: Action on double button press (optional)
       description: Define an action to perform when button is double-pressed.
@@ -308,6 +317,7 @@ action:
                   - variables:
                       dim_lights_on: "{{ expand(target_lights) | selectattr('state', 'eq', 'on') | selectattr('attributes.brightness', 'defined') | rejectattr('attributes.brightness', 'none') | map(attribute='entity_id') | list }}"
                       dim_lights: "{{ dim_lights_on if dim_lights_on | count > 0 else target_lights }}"
+                      dim_blink_lights: "{{ dim_lights | reject('in', dim_no_blink_lights) | list }}"
                       # If all lights are already at maximum brightness, start directly from the minimum.
                       dim_start_from_min: "{{ dim_lights_on | count == 0 or dim_lights_on | map('state_attr', 'brightness') | map('int', 0) | min >= 255 }}"
                       # Brightness change per second.
@@ -430,13 +440,14 @@ action:
                             - stop: Button released
                         # Maximum reached: blink quickly. Releasing the button meanwhile keeps the lights at
                         # maximum brightness. The blink dips to the minimum brightness instead of turning the
-                        # lights off, because some lights fade slowly on off/on commands.
+                        # lights off, because some lights fade slowly on off/on commands. Lights excluded from
+                        # blinking just stay at maximum brightness.
                         - repeat:
-                            count: "{{ dim_blink_count }}"
+                            count: "{{ dim_blink_count if dim_blink_lights | count > 0 else 0 }}"
                             sequence:
                               - service: light.turn_on
                                 target:
-                                  entity_id: "{{ dim_lights }}"
+                                  entity_id: "{{ dim_blink_lights }}"
                                 data:
                                   brightness: "{{ dim_floor }}"
                                   transition: 0
@@ -444,7 +455,7 @@ action:
                                   milliseconds: "{{ dim_blink_ms }}"
                               - service: light.turn_on
                                 target:
-                                  entity_id: "{{ dim_lights }}"
+                                  entity_id: "{{ dim_blink_lights }}"
                                 data:
                                   brightness: 255
                                   transition: 0
@@ -524,6 +535,7 @@ variables:
   target_lights_on: "{{ expand(target_lights) | selectattr('state', 'eq', 'on') | list }}"
   is_light_off: "{{ target_lights_on | count == 0 }}"
   dim_duration: !input "dim_duration"
+  dim_no_blink_lights: !input "dim_no_blink_lights"
   # Long press dimming: lowest brightness (0-255) and seconds without a further "long press" event
   # after which the button counts as released.
   dim_floor: 3
