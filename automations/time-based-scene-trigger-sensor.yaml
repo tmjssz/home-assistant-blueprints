@@ -3,7 +3,7 @@ blueprint:
   description: |
     Activate scenes via a trigger sensor (e.g. a motion sensor) depending on the time of the day and the current illuminance level.
 
-    ℹ️ **Version**: 2025.1.0
+    ℹ️ **Version**: 2025.1.1
 
     🐈‍⬛ **GitHub**: https://github.com/tmjssz/home-assistant-blueprints
 
@@ -25,6 +25,7 @@ blueprint:
 
   domain: automation
   author: Tim-Jonas Schwarz
+  source_url: https://github.com/tmjssz/home-assistant-blueprints/blob/main/automations/time-based-scene-trigger-sensor.yaml
 
   input:
     trigger_sensor:
@@ -209,7 +210,7 @@ action:
                       entity_id: "{{ target_scenes }}"
                   - action: scene.create
                     data:
-                      scene_id: active_scene
+                      scene_id: "{{ active_scene_id }}"
                       snapshot_entities: "{{ target_scenes_entities }}"
 
       - conditions:
@@ -227,7 +228,7 @@ action:
                 metadata: {}
                 data: {}
                 target:
-                  entity_id: scene.active_scene
+                  entity_id: "{{ active_scene_entity }}"
 
       - conditions:
           - condition: trigger
@@ -256,15 +257,18 @@ variables:
     {% else %}
       {{ True }}
     {% endif %}
-  is_illuminance_below_threshold: "{{ states(trigger_illuminance_sensor) | int < illuminance_threshold }}"
-  is_override_mode_1_ative: >-
+  # Treat an unavailable/non-numeric illuminance sensor as "dark", so the lights still turn on.
+  is_illuminance_below_threshold: >-
+    {% set illuminance = states(trigger_illuminance_sensor) %}
+    {{ not is_number(illuminance) or illuminance | float < illuminance_threshold }}
+  is_override_mode_1_active: >-
     {% if override_1_tod %}
       {{ is_state(override_1_tod, 'on') }}
     {% else %}
       {{ False }}
     {% endif %}
-  is_override_mode_2_ative: >-
-    {% if override_2_tod != None %}
+  is_override_mode_2_active: >-
+    {% if override_2_tod %}
       {{ is_state(override_2_tod, 'on') }}
     {% else %}
       {{ False }}
@@ -273,9 +277,9 @@ variables:
   daylight_scenes_entities: "{{ daylight_scenes | map('state_attr', 'entity_id') | list | sum(start=[]) }}"
   is_daylight_scenes_on: "{{ daylight_scenes_entities | select('is_state', 'on') | list | length > 0 }}"
   target_scenes: >-
-    {% if is_override_mode_1_ative and override_1_scenes | length > 0 %}
+    {% if is_override_mode_1_active and override_1_scenes | length > 0 %}
       {{ override_1_scenes }}
-    {% elif is_override_mode_2_ative and override_2_scenes | length > 0 %}
+    {% elif is_override_mode_2_active and override_2_scenes | length > 0 %}
       {{ override_2_scenes }}
     {% elif is_daylight %}
       {% if is_illuminance_below_threshold or is_daylight_scenes_on %}
@@ -287,10 +291,13 @@ variables:
       {{ nightlight_scenes }}
     {% endif %}
   target_scenes_entities: "{{ target_scenes | map('state_attr', 'entity_id') | list | sum(start=[]) }}"
-  does_active_scene_exist: "{{ states['scene.active_scene'] != None }}"
+  # Snapshot scene ID derived from this automation, so multiple instances don't overwrite each other.
+  active_scene_id: "active_scene_{{ this.entity_id.split('.')[1] }}"
+  active_scene_entity: "scene.{{ active_scene_id }}"
+  does_active_scene_exist: "{{ states[active_scene_entity] != None }}"
   active_scenes_entities: >-
     {% if does_active_scene_exist %}
-      {{ state_attr('scene.active_scene', 'entity_id') }}
+      {{ state_attr(active_scene_entity, 'entity_id') }}
     {% else %}
       {{ target_scenes_entities }}
     {% endif %}
