@@ -3,7 +3,7 @@ blueprint:
   description: |
     Switch between multiple scenes on Philips Hue Smart button clicks.
 
-    ℹ️ **Version**: 2025.1.0
+    ℹ️ **Version**: 2026.12.0
 
     🐈‍⬛ **GitHub**: https://github.com/tmjssz/home-assistant-blueprints
 
@@ -28,6 +28,7 @@ blueprint:
 
   domain: automation
   author: Tim-Jonas Schwarz
+  source_url: https://github.com/tmjssz/home-assistant-blueprints/blob/main/automations/scene-cycle-hue-button.yaml
 
   input:
     button:
@@ -194,7 +195,7 @@ action:
               - condition: or
                 conditions:
                   - condition: template
-                    value_template: "{{ (now().timestamp() - this.attributes.last_triggered.timestamp()) < button_press_timeout_seconds }}"
+                    value_template: "{{ this.attributes.last_triggered is not none and (now().timestamp() - this.attributes.last_triggered.timestamp()) < button_press_timeout_seconds }}"
                     enabled: true
                     alias: Check if time since last triggered is < than predefined value
                   - condition: template
