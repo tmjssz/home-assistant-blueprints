@@ -3,7 +3,7 @@ blueprint:
   description: |
     Switch between multiple scenes on Philips Hue Smart button clicks.
 
-    ℹ️ **Version**: 2026.12.1
+    ℹ️ **Version**: 2026.12.2
 
     🐈‍⬛ **GitHub**: https://github.com/tmjssz/home-assistant-blueprints
 
@@ -312,8 +312,9 @@ action:
                           brightness: "{{ dim_floor }}"
                           transition: 0
                   # Step the brightness of all dimmed lights together (keeping their relative differences)
-                  # until the button is released. When the brightest light reaches the maximum or the
-                  # darkest light reaches the minimum, the direction is reversed (ping-pong).
+                  # with every "long press" event the button sends while being held. When the brightest
+                  # light reaches the maximum or the darkest light reaches the minimum, the direction is
+                  # reversed (ping-pong).
                   - repeat:
                       sequence:
                         - variables:
@@ -343,18 +344,28 @@ action:
                               data:
                                 brightness_step: "{{ dim_step_delta | int }}"
                                 transition: "{{ dim_interval }}"
+                        # While the button is held, it repeatedly sends "long press" events. Each of them
+                        # triggers the next dimming step. The loop ends as soon as the button is released or
+                        # no further "long press" event arrives in time (e.g. when the release event got lost).
                         - wait_for_trigger:
+                            - device_id: !input button
+                              domain: zha
+                              platform: device
+                              type: remote_button_long_press
+                              subtype: turn_on
+                              id: hold
                             - device_id: !input button
                               domain: zha
                               platform: device
                               type: remote_button_long_release
                               subtype: turn_on
+                              id: release
                           timeout:
-                            milliseconds: "{{ (dim_interval * 1000) | int }}"
+                            seconds: "{{ dim_hold_timeout }}"
                           continue_on_timeout: true
                       until:
                         - condition: template
-                          value_template: "{{ wait.trigger is not none or repeat.index >= dim_max_steps }}"
+                          value_template: "{{ wait.trigger is none or wait.trigger.id != 'hold' or repeat.index >= dim_max_steps }}"
       - conditions:
           - condition: trigger
             id:
@@ -394,10 +405,13 @@ variables:
   target_lights: "{{ area_entities(target_area) | select('match', '^light\\..+') | list }}"
   target_lights_on: "{{ expand(target_lights) | selectattr('state', 'eq', 'on') | list }}"
   is_light_off: "{{ target_lights_on | count == 0 }}"
-  # Long press dimming: brightness change per step (0-255), seconds per step, lowest brightness
-  # and safety limit for the number of steps in case the button release is not received.
-  dim_step: 20
-  dim_interval: 0.4
+  # Long press dimming: brightness change per "long press" event (0-255), transition per step in
+  # seconds (about the interval of the repeated events), lowest brightness, seconds without a
+  # further "long press" event after which the button counts as released, and a safety limit
+  # for the number of steps.
+  dim_step: 40
+  dim_interval: 0.8
   dim_floor: 3
-  dim_max_steps: 75
+  dim_hold_timeout: 1.5
+  dim_max_steps: 40
   button_press_timeout_seconds: "{{ [button_press_timeout.hours * 3600, button_press_timeout.minutes * 60, button_press_timeout.seconds] | sum }}"
