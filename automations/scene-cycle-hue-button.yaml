@@ -439,8 +439,8 @@ action:
                                           transition: 0
                             - stop: Button released
                         # Maximum reached: blink quickly. Releasing the button meanwhile keeps the lights at
-                        # maximum brightness. The blink dips to the minimum brightness instead of turning the
-                        # lights off, because some lights fade slowly on off/on commands. Lights excluded from
+                        # maximum brightness. The blink is a short, soft dip of the brightness instead of turning
+                        # the lights off, because some lights fade slowly on off/on commands. Lights excluded from
                         # blinking just stay at maximum brightness.
                         - repeat:
                             count: "{{ dim_blink_count if dim_blink_lights | count > 0 else 0 }}"
@@ -449,8 +449,8 @@ action:
                                 target:
                                   entity_id: "{{ dim_blink_lights }}"
                                 data:
-                                  brightness: "{{ dim_floor }}"
-                                  transition: 0
+                                  brightness: "{{ dim_blink_brightness }}"
+                                  transition: "{{ dim_blink_ms / 1000 }}"
                               - delay:
                                   milliseconds: "{{ dim_blink_ms }}"
                               - service: light.turn_on
@@ -458,7 +458,7 @@ action:
                                   entity_id: "{{ dim_blink_lights }}"
                                 data:
                                   brightness: 255
-                                  transition: 0
+                                  transition: "{{ dim_blink_ms / 1000 }}"
                               - wait_for_trigger:
                                   - device_id: !input button
                                     domain: zha
@@ -543,9 +543,10 @@ variables:
   dim_floor_pause: 1
   dim_hold_timeout: 1.5
   # Number of blinks at maximum brightness before starting over from the minimum, duration of
-  # each off and on phase of a blink in milliseconds, and safety limit for the number of dimming
-  # cycles while the button is held.
+  # each down and up fade of a blink in milliseconds, brightness (0-255) the blink dips to, and
+  # safety limit for the number of dimming cycles while the button is held.
   dim_blink_count: 2
-  dim_blink_ms: 100
+  dim_blink_ms: 150
+  dim_blink_brightness: 100
   dim_max_cycles: 5
   button_press_timeout_seconds: "{{ [button_press_timeout.hours * 3600, button_press_timeout.minutes * 60, button_press_timeout.seconds] | sum }}"
