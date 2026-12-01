@@ -3,7 +3,7 @@ blueprint:
   description: |
     Activate scenes via a trigger sensor (e.g. a motion sensor) depending on the time of the day and the current illuminance level.
 
-    ℹ️ **Version**: 2025.1.1
+    ℹ️ **Version**: 2026.12.0
 
     🐈‍⬛ **GitHub**: https://github.com/tmjssz/home-assistant-blueprints
 
