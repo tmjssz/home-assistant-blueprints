@@ -3,7 +3,7 @@ blueprint:
   description: |
     Switch between multiple scenes on Philips Hue Smart button clicks.
 
-    ℹ️ **Version**: 2026.12.8
+    ℹ️ **Version**: 2026.12.9
 
     🐈‍⬛ **GitHub**: https://github.com/tmjssz/home-assistant-blueprints
 
@@ -146,7 +146,7 @@ blueprint:
     dim_duration:
       name: Dimming duration
       description: Seconds it takes to dim from minimum to maximum brightness while holding the button. Only used with the "Dim lights" long press action.
-      default: 6
+      default: 5
       selector:
         number:
           min: 1
@@ -311,7 +311,7 @@ action:
                       # If all lights are already at maximum brightness, start directly from the minimum.
                       dim_start_from_min: "{{ dim_lights_on | count == 0 or dim_lights_on | map('state_attr', 'brightness') | map('int', 0) | min >= 255 }}"
                       # Brightness change per second.
-                      dim_rate: "{{ (255 - dim_floor) / ([dim_duration | float(6), 0.5] | max) }}"
+                      dim_rate: "{{ (255 - dim_floor) / ([dim_duration | float(5), 0.5] | max) }}"
                   - if:
                       - condition: template
                         value_template: "{{ dim_lights_on | count == 0 }}"
