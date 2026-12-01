@@ -339,6 +339,22 @@ action:
                               data:
                                 brightness: "{{ dim_floor }}"
                                 transition: 0
+                            # Stay at the minimum brightness for a moment before dimming up again, so there
+                            # is enough time to release the button there.
+                            - wait_for_trigger:
+                                - device_id: !input button
+                                  domain: zha
+                                  platform: device
+                                  type: remote_button_long_release
+                                  subtype: turn_on
+                              timeout:
+                                seconds: "{{ dim_floor_pause }}"
+                              continue_on_timeout: true
+                            - if:
+                                - condition: template
+                                  value_template: "{{ wait.trigger is not none }}"
+                              then:
+                                - stop: Button released at minimum brightness
                         # List of [light, start brightness] pairs for this cycle.
                         - variables:
                             dim_start: >-
@@ -509,6 +525,8 @@ variables:
   # Long press dimming: lowest brightness (0-255) and seconds without a further "long press" event
   # after which the button counts as released.
   dim_floor: 3
+  # Seconds to stay at the minimum brightness after jumping there before dimming up again.
+  dim_floor_pause: 1
   dim_hold_timeout: 1.5
   # Number of blinks at maximum brightness before starting over from the minimum, duration of
   # each off and on phase of a blink in milliseconds, and safety limit for the number of dimming
