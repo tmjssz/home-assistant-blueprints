@@ -3,7 +3,7 @@ blueprint:
   description: |
     Switch between multiple scenes on Philips Hue Smart button clicks.
 
-    ℹ️ **Version**: 2026.12.2
+    ℹ️ **Version**: 2026.12.3
 
     🐈‍⬛ **GitHub**: https://github.com/tmjssz/home-assistant-blueprints
 
@@ -409,7 +409,7 @@ variables:
   # seconds (about the interval of the repeated events), lowest brightness, seconds without a
   # further "long press" event after which the button counts as released, and a safety limit
   # for the number of steps.
-  dim_step: 40
+  dim_step: 20
   dim_interval: 0.8
   dim_floor: 3
   dim_hold_timeout: 1.5
