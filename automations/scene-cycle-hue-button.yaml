@@ -3,7 +3,7 @@ blueprint:
   description: |
     Switch between multiple scenes on Philips Hue Smart button clicks.
 
-    ℹ️ **Version**: 2026.12.3
+    ℹ️ **Version**: 2026.12.4
 
     🐈‍⬛ **GitHub**: https://github.com/tmjssz/home-assistant-blueprints
 
@@ -12,7 +12,7 @@ blueprint:
     - Cycles through multiple scenes on consecutive button presses
     - Start the cycle with the first scene or the last active scene when the lights are off
     - Start cycle with the last active scene and reset to the first one on the next button press
-    - Smoothly dim the lights that are on while holding the button (direction reverses at min/max brightness), or turn off all lights completely on long button press
+    - Smoothly dim the lights that are on while holding the button, or turn off all lights completely on long button press
     - Custom actions
 
     ## How to use
@@ -143,6 +143,17 @@ blueprint:
               value: dim
             - label: Turn off all lights
               value: turn_off_all_lights
+    dim_duration:
+      name: Dimming duration
+      description: Seconds it takes to dim from minimum to maximum brightness (or back) while holding the button. Only used with the "Dim lights" long press action.
+      default: 6
+      selector:
+        number:
+          min: 1
+          max: 30
+          step: 0.5
+          unit_of_measurement: s
+          mode: slider
     action_double_press:
       name: Action on double button press (optional)
       description: Define an action to perform when button is double-pressed.
@@ -296,57 +307,56 @@ action:
                   # the area are off, turn them on at minimum brightness and dim them up from there.
                   - variables:
                       dim_lights_on: "{{ expand(target_lights) | selectattr('state', 'eq', 'on') | selectattr('attributes.brightness', 'defined') | rejectattr('attributes.brightness', 'none') | map(attribute='entity_id') | list }}"
-                      dim_lights: "{{ dim_lights_on if dim_lights_on | count > 0 else target_lights }}"
-                      dim_min_brightness: "{{ (dim_lights_on | map('state_attr', 'brightness') | map('int') | min) if dim_lights_on | count > 0 else dim_floor }}"
-                      dim_max_brightness: "{{ (dim_lights_on | map('state_attr', 'brightness') | map('int') | max) if dim_lights_on | count > 0 else dim_floor }}"
+                      # List of [light, start brightness] pairs.
+                      dim_start: >-
+                        {%- set ns = namespace(items=[]) -%}
+                        {%- for light in (dim_lights_on if dim_lights_on | count > 0 else target_lights) -%}
+                          {%- set b = state_attr(light, 'brightness') if dim_lights_on | count > 0 else dim_floor -%}
+                          {%- set ns.items = ns.items + [[light, [b | int, dim_floor] | max]] -%}
+                        {%- endfor -%}
+                        {{ ns.items }}
+                      dim_min_brightness: "{{ dim_start | map(attribute=1) | min if dim_start | count > 0 else dim_floor }}"
+                      dim_max_brightness: "{{ dim_start | map(attribute=1) | max if dim_start | count > 0 else dim_floor }}"
                       # Dim up if there is more room upwards than downwards, otherwise dim down.
                       dim_direction: "{{ 1 if (255 - dim_max_brightness) > (dim_min_brightness - dim_floor) else -1 }}"
+                      dim_target: "{{ 255 if dim_direction == 1 else dim_floor }}"
+                      # Brightness change per second.
+                      dim_rate: "{{ (255 - dim_floor) / ([dim_duration | float(6), 0.5] | max) }}"
+                      # Time until all lights have reached the target brightness.
+                      dim_total_time: "{{ ([dim_target - dim_min_brightness, dim_max_brightness - dim_target] | map('abs') | max) / dim_rate }}"
                   - if:
                       - condition: template
                         value_template: "{{ dim_lights_on | count == 0 }}"
                     then:
                       - service: light.turn_on
                         target:
-                          entity_id: "{{ dim_lights }}"
+                          entity_id: "{{ dim_start | map(attribute=0) | list }}"
                         data:
                           brightness: "{{ dim_floor }}"
                           transition: 0
-                  # Step the brightness of all dimmed lights together (keeping their relative differences)
-                  # with every "long press" event the button sends while being held. When the brightest
-                  # light reaches the maximum or the darkest light reaches the minimum, the direction is
-                  # reversed (ping-pong).
+                  # Start one long transition per light towards the target brightness, so the lights
+                  # dim smoothly by themselves instead of in separate steps. All lights move at the
+                  # same speed.
+                  - variables:
+                      dim_started_at: "{{ now().timestamp() }}"
                   - repeat:
+                      for_each: "{{ dim_start }}"
                       sequence:
-                        - variables:
-                            dim_step_delta: >-
-                              {%- macro offset(steps) -%}
-                                {%- set low = dim_floor - dim_min_brightness -%}
-                                {%- set high = 255 - dim_max_brightness -%}
-                                {%- set ns = namespace(pos=0, dir=dim_direction) -%}
-                                {%- for _ in range(steps) if high > low -%}
-                                  {%- set ns.pos = ns.pos + ns.dir * dim_step -%}
-                                  {%- if ns.pos >= high -%}
-                                    {%- set ns.pos = high -%}{%- set ns.dir = -1 -%}
-                                  {%- elif ns.pos <= low -%}
-                                    {%- set ns.pos = low -%}{%- set ns.dir = 1 -%}
-                                  {%- endif -%}
-                                {%- endfor -%}
-                                {{- ns.pos -}}
-                              {%- endmacro -%}
-                              {{ offset(repeat.index) | int - offset(repeat.index - 1) | int }}
                         - if:
                             - condition: template
-                              value_template: "{{ dim_step_delta | int != 0 }}"
+                              value_template: "{{ repeat.item[1] != dim_target }}"
                           then:
                             - service: light.turn_on
                               target:
-                                entity_id: "{{ dim_lights }}"
+                                entity_id: "{{ repeat.item[0] }}"
                               data:
-                                brightness_step: "{{ dim_step_delta | int }}"
-                                transition: "{{ dim_interval }}"
-                        # While the button is held, it repeatedly sends "long press" events. Each of them
-                        # triggers the next dimming step. The loop ends as soon as the button is released or
-                        # no further "long press" event arrives in time (e.g. when the release event got lost).
+                                brightness: "{{ dim_target }}"
+                                transition: "{{ ((dim_target - repeat.item[1]) | abs / dim_rate) | round(1) }}"
+                  # While the button is held, it repeatedly sends "long press" events. Wait until it is
+                  # released, no further "long press" event arrives in time (e.g. when the release event
+                  # got lost), or the target brightness is reached.
+                  - repeat:
+                      sequence:
                         - wait_for_trigger:
                             - device_id: !input button
                               domain: zha
@@ -365,7 +375,23 @@ action:
                           continue_on_timeout: true
                       until:
                         - condition: template
-                          value_template: "{{ wait.trigger is none or wait.trigger.id != 'hold' or repeat.index >= dim_max_steps }}"
+                          value_template: "{{ wait.trigger is none or wait.trigger.id != 'hold' or now().timestamp() - dim_started_at >= dim_total_time }}"
+                  # Stop the running transitions by setting the brightness each light has reached by now.
+                  - repeat:
+                      for_each: "{{ dim_start }}"
+                      sequence:
+                        - variables:
+                            dim_reached: "{{ (repeat.item[1] + dim_direction * dim_rate * (now().timestamp() - dim_started_at)) | round | int }}"
+                        - if:
+                            - condition: template
+                              value_template: "{{ (dim_target - dim_reached) * dim_direction > 0 }}"
+                          then:
+                            - service: light.turn_on
+                              target:
+                                entity_id: "{{ repeat.item[0] }}"
+                              data:
+                                brightness: "{{ dim_reached }}"
+                                transition: 0
       - conditions:
           - condition: trigger
             id:
@@ -405,13 +431,9 @@ variables:
   target_lights: "{{ area_entities(target_area) | select('match', '^light\\..+') | list }}"
   target_lights_on: "{{ expand(target_lights) | selectattr('state', 'eq', 'on') | list }}"
   is_light_off: "{{ target_lights_on | count == 0 }}"
-  # Long press dimming: brightness change per "long press" event (0-255), transition per step in
-  # seconds (about the interval of the repeated events), lowest brightness, seconds without a
-  # further "long press" event after which the button counts as released, and a safety limit
-  # for the number of steps.
-  dim_step: 20
-  dim_interval: 0.8
+  dim_duration: !input "dim_duration"
+  # Long press dimming: lowest brightness (0-255) and seconds without a further "long press" event
+  # after which the button counts as released.
   dim_floor: 3
   dim_hold_timeout: 1.5
-  dim_max_steps: 40
   button_press_timeout_seconds: "{{ [button_press_timeout.hours * 3600, button_press_timeout.minutes * 60, button_press_timeout.seconds] | sum }}"
