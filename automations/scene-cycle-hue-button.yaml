@@ -3,7 +3,7 @@ blueprint:
   description: |
     Switch between multiple scenes on Philips Hue Smart button clicks.
 
-    ℹ️ **Version**: 2026.12.0
+    ℹ️ **Version**: 2026.12.1
 
     🐈‍⬛ **GitHub**: https://github.com/tmjssz/home-assistant-blueprints
 
@@ -12,7 +12,7 @@ blueprint:
     - Cycles through multiple scenes on consecutive button presses
     - Start the cycle with the first scene or the last active scene when the lights are off
     - Start cycle with the last active scene and reset to the first one on the next button press
-    - Dim the target lights or turn off all lights completely on long button press
+    - Smoothly brighten the lights that are on while holding the button (at maximum brightness they blink briefly and then start over from the minimum if you keep holding), or turn off all lights completely on long button press
     - Custom actions
 
     ## How to use
@@ -143,6 +143,26 @@ blueprint:
               value: dim
             - label: Turn off all lights
               value: turn_off_all_lights
+    dim_duration:
+      name: Dimming duration
+      description: Seconds it takes to dim from minimum to maximum brightness while holding the button. Only used with the "Dim lights" long press action.
+      default: 5
+      selector:
+        number:
+          min: 1
+          max: 30
+          step: 0.5
+          unit_of_measurement: s
+          mode: slider
+    dim_no_blink_lights:
+      name: Lights that should not blink (optional)
+      description: These lights are dimmed as usual, but do not blink at maximum brightness. Useful for lights that react slowly to quick brightness changes. Only used with the "Dim lights" long press action.
+      default: []
+      selector:
+        entity:
+          filter:
+            - domain: light
+          multiple: true
     action_double_press:
       name: Action on double button press (optional)
       description: Define an action to perform when button is double-pressed.
@@ -292,45 +312,189 @@ action:
                   - condition: template
                     value_template: "{{ action_long_press == 'dim' }}"
                 sequence:
+                  # Dim only the lights that are already on (and support brightness). If all lights of
+                  # the area are off, turn them on at minimum brightness and dim them up from there.
+                  - variables:
+                      dim_lights_on: "{{ expand(target_lights) | selectattr('state', 'eq', 'on') | selectattr('attributes.brightness', 'defined') | rejectattr('attributes.brightness', 'none') | map(attribute='entity_id') | list }}"
+                      dim_lights: "{{ dim_lights_on if dim_lights_on | count > 0 else target_lights }}"
+                      dim_blink_lights: "{{ dim_lights | reject('in', dim_no_blink_lights) | list }}"
+                      # If all lights are already at maximum brightness, start directly from the minimum.
+                      dim_start_from_min: "{{ dim_lights_on | count == 0 or dim_lights_on | map('state_attr', 'brightness') | map('int', 0) | min >= 255 }}"
+                      # Brightness change per second.
+                      dim_rate: "{{ (255 - dim_floor) / ([dim_duration | float(5), 0.5] | max) }}"
                   - if:
                       - condition: template
-                        value_template: "{{ brightness > 253 }}"
+                        value_template: "{{ dim_lights_on | count == 0 }}"
                     then:
-                      - service: light.turn_off
-                        data:
-                          transition: 0
-                        target:
-                          area_id: "{{ target_area }}"
-                      - delay:
-                          hours: 0
-                          minutes: 0
-                          seconds: 0
-                          milliseconds: 100
                       - service: light.turn_on
-                        data:
-                          transition: 0
                         target:
-                          area_id: "{{ target_area }}"
-                    else:
-                      - repeat:
-                          for_each: "{{ target_lights }}"
-                          sequence:
-                            service: light.turn_on
-                            data_template:
-                              entity_id: "{{ repeat.item }}"
-                              transition: >-
-                                {% if states(repeat.item) == 'off' %}
-                                  0
-                                {% else %}
-                                  0.7
-                                {% endif %}
-                              brightness: >-
-                                {% set entity_brightness = state_attr(repeat.item, 'brightness') %}
-                                {% if not entity_brightness == None %}
-                                  {{ [entity_brightness + 25, 255] | min }}
-                                {% else %}
-                                  25
-                                {% endif %}
+                          entity_id: "{{ dim_lights }}"
+                        data:
+                          brightness: "{{ dim_floor }}"
+                          transition: 0
+                  # Cycle: get brighter while the button is held. When the maximum is reached, the lights
+                  # blink quickly. If the button is still held, start over from the minimum.
+                  - repeat:
+                      while:
+                        - condition: template
+                          value_template: "{{ repeat.index <= dim_max_cycles }}"
+                      sequence:
+                        - if:
+                            - condition: template
+                              value_template: "{{ repeat.index > 1 or (dim_start_from_min and dim_lights_on | count > 0) }}"
+                          then:
+                            - service: light.turn_on
+                              target:
+                                entity_id: "{{ dim_lights }}"
+                              data:
+                                brightness: "{{ dim_floor }}"
+                                transition: 0
+                            # Stay at the minimum brightness for a moment before dimming up again, so there
+                            # is enough time to release the button there.
+                            - wait_for_trigger:
+                                - device_id: !input button
+                                  domain: zha
+                                  platform: device
+                                  type: remote_button_long_release
+                                  subtype: turn_on
+                              timeout:
+                                seconds: "{{ dim_floor_pause }}"
+                              continue_on_timeout: true
+                            - if:
+                                - condition: template
+                                  value_template: "{{ wait.trigger is not none }}"
+                              then:
+                                - stop: Button released at minimum brightness
+                        # List of [light, start brightness] pairs for this cycle.
+                        - variables:
+                            dim_start: >-
+                              {%- set ns = namespace(items=[]) -%}
+                              {%- for light in dim_lights -%}
+                                {%- set b = state_attr(light, 'brightness') if repeat.index == 1 and not dim_start_from_min else dim_floor -%}
+                                {%- set ns.items = ns.items + [[light, [b | int(0), dim_floor] | max]] -%}
+                              {%- endfor -%}
+                              {{ ns.items }}
+                            # Time until all lights have reached the maximum brightness.
+                            dim_total_time: "{{ (255 - (dim_start | map(attribute=1) | min)) / dim_rate if dim_start | count > 0 else 0 }}"
+                            dim_started_at: "{{ now().timestamp() }}"
+                        # One long transition per light towards the maximum, so the lights dim smoothly
+                        # by themselves instead of in separate steps. All lights move at the same speed.
+                        - repeat:
+                            for_each: "{{ dim_start }}"
+                            sequence:
+                              - if:
+                                  - condition: template
+                                    value_template: "{{ repeat.item[1] < 255 }}"
+                                then:
+                                  - service: light.turn_on
+                                    target:
+                                      entity_id: "{{ repeat.item[0] }}"
+                                    data:
+                                      brightness: 255
+                                      transition: "{{ ((255 - repeat.item[1]) / dim_rate) | round(1) }}"
+                        # While the button is held, it repeatedly sends "long press" events. Wait until it
+                        # is released, no further "long press" event arrives in time (e.g. when the release
+                        # event got lost), or the maximum brightness is reached.
+                        - repeat:
+                            sequence:
+                              - wait_for_trigger:
+                                  - device_id: !input button
+                                    domain: zha
+                                    platform: device
+                                    type: remote_button_long_press
+                                    subtype: turn_on
+                                    id: hold
+                                  - device_id: !input button
+                                    domain: zha
+                                    platform: device
+                                    type: remote_button_long_release
+                                    subtype: turn_on
+                                    id: release
+                                timeout:
+                                  seconds: "{{ dim_hold_timeout }}"
+                                continue_on_timeout: true
+                            until:
+                              - condition: template
+                                value_template: "{{ wait.trigger is none or wait.trigger.id != 'hold' or now().timestamp() - dim_started_at >= dim_total_time }}"
+                        - if:
+                            - condition: template
+                              value_template: "{{ now().timestamp() - dim_started_at < dim_total_time }}"
+                          then:
+                            # Released before the maximum: stop the running transitions by setting the
+                            # brightness each light has reached by now.
+                            - repeat:
+                                for_each: "{{ dim_start }}"
+                                sequence:
+                                  - variables:
+                                      dim_reached: "{{ (repeat.item[1] + dim_rate * (now().timestamp() - dim_started_at)) | round | int }}"
+                                  - if:
+                                      - condition: template
+                                        value_template: "{{ dim_reached < 255 }}"
+                                    then:
+                                      - service: light.turn_on
+                                        target:
+                                          entity_id: "{{ repeat.item[0] }}"
+                                        data:
+                                          brightness: "{{ dim_reached }}"
+                                          transition: 0
+                            - stop: Button released
+                        # Maximum reached: blink quickly. Releasing the button meanwhile keeps the lights at
+                        # maximum brightness. The blink is a short, soft dip of the brightness instead of turning
+                        # the lights off, because some lights fade slowly on off/on commands. Lights excluded from
+                        # blinking just stay at maximum brightness.
+                        - repeat:
+                            count: "{{ dim_blink_count if dim_blink_lights | count > 0 else 0 }}"
+                            sequence:
+                              - service: light.turn_on
+                                target:
+                                  entity_id: "{{ dim_blink_lights }}"
+                                data:
+                                  brightness: "{{ dim_blink_brightness }}"
+                                  transition: "{{ dim_blink_ms / 1000 }}"
+                              - delay:
+                                  milliseconds: "{{ dim_blink_ms }}"
+                              - service: light.turn_on
+                                target:
+                                  entity_id: "{{ dim_blink_lights }}"
+                                data:
+                                  brightness: 255
+                                  transition: "{{ dim_blink_ms / 1000 }}"
+                              - wait_for_trigger:
+                                  - device_id: !input button
+                                    domain: zha
+                                    platform: device
+                                    type: remote_button_long_release
+                                    subtype: turn_on
+                                timeout:
+                                  milliseconds: "{{ dim_blink_ms }}"
+                                continue_on_timeout: true
+                              - if:
+                                  - condition: template
+                                    value_template: "{{ wait.trigger is not none }}"
+                                then:
+                                  - stop: Button released at maximum brightness
+                        # Start over from the darkest brightness only if the button is still held.
+                        - wait_for_trigger:
+                            - device_id: !input button
+                              domain: zha
+                              platform: device
+                              type: remote_button_long_press
+                              subtype: turn_on
+                              id: hold
+                            - device_id: !input button
+                              domain: zha
+                              platform: device
+                              type: remote_button_long_release
+                              subtype: turn_on
+                              id: release
+                          timeout:
+                            seconds: "{{ dim_hold_timeout }}"
+                          continue_on_timeout: true
+                        - if:
+                            - condition: template
+                              value_template: "{{ wait.trigger is none or wait.trigger.id != 'hold' }}"
+                          then:
+                            - stop: Button released at maximum brightness
       - conditions:
           - condition: trigger
             id:
@@ -342,7 +506,8 @@ action:
               - Triple press
         sequence: !input action_triple_press
 
-mode: restart
+mode: single
+max_exceeded: silent
 variables:
   target_area: !input "target_area"
   scene_state_counter_helper: !input "scene_state_counter_helper"
@@ -369,5 +534,19 @@ variables:
   target_lights: "{{ area_entities(target_area) | select('match', '^light\\..+') | list }}"
   target_lights_on: "{{ expand(target_lights) | selectattr('state', 'eq', 'on') | list }}"
   is_light_off: "{{ target_lights_on | count == 0 }}"
-  brightness: "{{ target_lights | map('state_attr', 'brightness') | reject('==', None) | list | average(0) | round | int }}"
+  dim_duration: !input "dim_duration"
+  dim_no_blink_lights: !input "dim_no_blink_lights"
+  # Long press dimming: lowest brightness (0-255) and seconds without a further "long press" event
+  # after which the button counts as released.
+  dim_floor: 3
+  # Seconds to stay at the minimum brightness after jumping there before dimming up again.
+  dim_floor_pause: 1
+  dim_hold_timeout: 1.5
+  # Number of blinks at maximum brightness before starting over from the minimum, duration of
+  # each down and up fade of a blink in milliseconds, brightness (0-255) the blink dips to, and
+  # safety limit for the number of dimming cycles while the button is held.
+  dim_blink_count: 3
+  dim_blink_ms: 60
+  dim_blink_brightness: 100
+  dim_max_cycles: 5
   button_press_timeout_seconds: "{{ [button_press_timeout.hours * 3600, button_press_timeout.minutes * 60, button_press_timeout.seconds] | sum }}"
