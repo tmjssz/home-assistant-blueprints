@@ -317,20 +317,16 @@ action:
                 sequence:
                   # Lights in "Lights that stay on" stay on with the first long press. Once no other light
                   # is on anymore, the next long press turns them off too.
-                  # Light groups that contain one of these lights are left alone, because turning off the
-                  # group would turn off the light as well.
+                  # Only single lights are turned off, no light groups (they have an "entity_id" attribute).
+                  # A group may contain one of these lights, also nested in another group, and turning it off
+                  # would turn off that light as well. The groups go off anyway once their lights are off.
                   - variables:
                       off_keep_lights_on: "{{ off_keep_on_lights | select('is_state', 'on') | list }}"
                       off_other_lights_on: >-
-                        {% set ns = namespace(lights=[]) %}
-                        {% for light in states.light | selectattr('state', 'eq', 'on') | rejectattr('entity_id', 'in', off_keep_on_lights) %}
-                          {% set members = light.attributes.entity_id | default([]) %}
-                          {% set members = [members] if members is string else members %}
-                          {% if members | select('in', off_keep_on_lights) | list | count == 0 %}
-                            {% set ns.lights = ns.lights + [light.entity_id] %}
-                          {% endif %}
-                        {% endfor %}
-                        {{ ns.lights }}
+                        {{ states.light | selectattr('state', 'eq', 'on')
+                           | rejectattr('entity_id', 'in', off_keep_on_lights)
+                           | rejectattr('attributes.entity_id', 'defined')
+                           | map(attribute='entity_id') | list }}
                   - if:
                       - condition: template
                         value_template: "{{ off_keep_lights_on | count > 0 and off_other_lights_on | count > 0 }}"

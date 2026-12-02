@@ -10,7 +10,7 @@ New optional input **Lights that stay on** for the **Turn off all lights** long 
 
 - The first long press turns off all lights except these.
 - Once no other light is on, the next long press turns them off too.
-- Light groups that contain one of these lights are left on, because turning off the group would turn off the light as well.
+- Only single lights are turned off, no light groups, because a group that contains one of these lights (also nested in another group) would turn it off as well. The groups go off anyway once their lights are off.
 - The long press now waits until the button is released, so holding it longer doesn't count as a second long press.
 
 Without lights in the new input, the long press turns off all lights as before.
