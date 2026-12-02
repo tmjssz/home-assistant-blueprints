@@ -4,6 +4,17 @@ All notable changes to the blueprints in this repository, newest first.
 
 ## 🔘 Scene Cycle Button (Philips Hue)
 
+### 2026.12.2
+
+New optional input **Lights that stay on** for the **Turn off all lights** long press action:
+
+- The first long press turns off all lights except these. They blink twice to show that they stay on on purpose.
+- Once no other light is on, the next long press turns them off too.
+- Light groups that contain one of these lights are left on, because turning off the group would turn off the light as well.
+- The long press now waits until the button is released, so holding it longer doesn't count as a second long press.
+
+Without lights in the new input, the long press turns off all lights as before.
+
 ### 2026.12.1
 
 Reworked the **Dim lights** long press action:

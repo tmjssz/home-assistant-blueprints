@@ -3,7 +3,7 @@ blueprint:
   description: |
     Switch between multiple scenes on Philips Hue Smart button clicks.
 
-    ℹ️ **Version**: 2026.12.1
+    ℹ️ **Version**: 2026.12.2
 
     🐈‍⬛ **GitHub**: https://github.com/tmjssz/home-assistant-blueprints
 
@@ -12,7 +12,7 @@ blueprint:
     - Cycles through multiple scenes on consecutive button presses
     - Start the cycle with the first scene or the last active scene when the lights are off
     - Start cycle with the last active scene and reset to the first one on the next button press
-    - Smoothly brighten the lights that are on while holding the button (at maximum brightness they blink briefly and then start over from the minimum if you keep holding), or turn off all lights completely on long button press
+    - Smoothly brighten the lights that are on while holding the button (at maximum brightness they blink briefly and then start over from the minimum if you keep holding), or turn off all lights on long button press (optionally keeping some lights on until the next long press)
     - Custom actions
 
     ## How to use
@@ -143,6 +143,18 @@ blueprint:
               value: dim
             - label: Turn off all lights
               value: turn_off_all_lights
+    off_keep_on_lights:
+      name: Lights that stay on (optional)
+      description: >-
+        Only used with the "Turn off all lights" long press action. These lights stay on with the first long
+        press and blink twice to show that. Once no other light is on, the next long press turns them off too.
+        Useful for lights with their own schedule, e.g. a decoration light.
+      default: []
+      selector:
+        entity:
+          filter:
+            - domain: light
+          multiple: true
     dim_duration:
       name: Dimming duration
       description: Seconds it takes to dim from minimum to maximum brightness while holding the button. Only used with the "Dim lights" long press action.
@@ -303,11 +315,92 @@ action:
                   - condition: template
                     value_template: "{{ action_long_press == 'turn_off_all_lights' }}"
                 sequence:
-                  - service: light.turn_off
-                    entity_id: all
-                    alias: Turn off all lights
-                    data:
-                      transition: 0.1
+                  # Lights in "Lights that stay on" stay on with the first long press and blink briefly
+                  # to show that. Once no other light is on anymore, the next long press turns them off too.
+                  # Light groups that contain one of these lights are left alone, because turning off the
+                  # group would turn off the light as well.
+                  - variables:
+                      off_keep_lights_on: "{{ off_keep_on_lights | select('is_state', 'on') | list }}"
+                      off_other_lights_on: >-
+                        {% set ns = namespace(lights=[]) %}
+                        {% for light in states.light | selectattr('state', 'eq', 'on') | rejectattr('entity_id', 'in', off_keep_on_lights) %}
+                          {% set members = light.attributes.entity_id | default([]) %}
+                          {% set members = [members] if members is string else members %}
+                          {% if members | select('in', off_keep_on_lights) | list | count == 0 %}
+                            {% set ns.lights = ns.lights + [light.entity_id] %}
+                          {% endif %}
+                        {% endfor %}
+                        {{ ns.lights }}
+                      # Lights that stay on and support brightness, with their current brightness, so they
+                      # can be restored after each blink.
+                      off_keep_on_brightness: >-
+                        {% set ns = namespace(lights=[]) %}
+                        {% for light in expand(off_keep_lights_on) if light.attributes.brightness is number %}
+                          {% set ns.lights = ns.lights + [[light.entity_id, light.attributes.brightness]] %}
+                        {% endfor %}
+                        {{ ns.lights }}
+                  - if:
+                      - condition: template
+                        value_template: "{{ off_keep_lights_on | count > 0 and off_other_lights_on | count > 0 }}"
+                    then:
+                      - service: light.turn_off
+                        target:
+                          entity_id: "{{ off_other_lights_on }}"
+                        alias: Turn off all lights except the ones that stay on
+                        data:
+                          transition: 0.1
+                      - alias: Blink the lights that stay on
+                        repeat:
+                          count: "{{ off_keep_on_blink_count if off_keep_on_brightness | count > 0 else 0 }}"
+                          sequence:
+                            - service: light.turn_on
+                              target:
+                                entity_id: "{{ off_keep_on_brightness | map(attribute=0) | list }}"
+                              data:
+                                brightness: "{{ off_keep_on_blink_brightness }}"
+                                transition: 0
+                            - delay:
+                                milliseconds: "{{ off_keep_on_blink_ms }}"
+                            - repeat:
+                                for_each: "{{ off_keep_on_brightness }}"
+                                sequence:
+                                  - service: light.turn_on
+                                    target:
+                                      entity_id: "{{ repeat.item[0] }}"
+                                    data:
+                                      brightness: "{{ repeat.item[1] }}"
+                                      transition: 0
+                            - delay:
+                                milliseconds: "{{ off_keep_on_blink_ms }}"
+                    else:
+                      - service: light.turn_off
+                        entity_id: all
+                        alias: Turn off all lights
+                        data:
+                          transition: 0.1
+                  # While the button is held, it keeps sending "long press" events. Wait until it is
+                  # released, so a long hold doesn't count as a second long press.
+                  - repeat:
+                      sequence:
+                        - wait_for_trigger:
+                            - device_id: !input button
+                              domain: zha
+                              platform: device
+                              type: remote_button_long_press
+                              subtype: turn_on
+                              id: hold
+                            - device_id: !input button
+                              domain: zha
+                              platform: device
+                              type: remote_button_long_release
+                              subtype: turn_on
+                              id: release
+                          timeout:
+                            seconds: "{{ dim_hold_timeout }}"
+                          continue_on_timeout: true
+                      until:
+                        - condition: template
+                          value_template: "{{ wait.trigger is none or wait.trigger.id != 'hold' }}"
               - conditions:
                   - condition: template
                     value_template: "{{ action_long_press == 'dim' }}"
@@ -534,6 +627,12 @@ variables:
   target_lights: "{{ area_entities(target_area) | select('match', '^light\\..+') | list }}"
   target_lights_on: "{{ expand(target_lights) | selectattr('state', 'eq', 'on') | list }}"
   is_light_off: "{{ target_lights_on | count == 0 }}"
+  off_keep_on_lights: !input "off_keep_on_lights"
+  # Blinks of the lights that stay on: number of blinks, milliseconds dark and bright, and the
+  # brightness (0-255) they dip to.
+  off_keep_on_blink_count: 2
+  off_keep_on_blink_ms: 300
+  off_keep_on_blink_brightness: 10
   dim_duration: !input "dim_duration"
   dim_no_blink_lights: !input "dim_no_blink_lights"
   # Long press dimming: lowest brightness (0-255) and seconds without a further "long press" event
