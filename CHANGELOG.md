@@ -8,7 +8,7 @@ All notable changes to the blueprints in this repository, newest first.
 
 New optional input **Lights that stay on** for the **Turn off all lights** long press action:
 
-- The first long press turns off all lights except these. They blink twice to show that they stay on on purpose.
+- The first long press turns off all lights except these.
 - Once no other light is on, the next long press turns them off too.
 - Light groups that contain one of these lights are left on, because turning off the group would turn off the light as well.
 - The long press now waits until the button is released, so holding it longer doesn't count as a second long press.

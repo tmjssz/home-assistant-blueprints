@@ -147,7 +147,7 @@ blueprint:
       name: Lights that stay on (optional)
       description: >-
         Only used with the "Turn off all lights" long press action. These lights stay on with the first long
-        press and blink twice to show that. Once no other light is on, the next long press turns them off too.
+        press. Once no other light is on, the next long press turns them off too.
         Useful for lights with their own schedule, e.g. a decoration light.
       default: []
       selector:
@@ -315,8 +315,8 @@ action:
                   - condition: template
                     value_template: "{{ action_long_press == 'turn_off_all_lights' }}"
                 sequence:
-                  # Lights in "Lights that stay on" stay on with the first long press and blink briefly
-                  # to show that. Once no other light is on anymore, the next long press turns them off too.
+                  # Lights in "Lights that stay on" stay on with the first long press. Once no other light
+                  # is on anymore, the next long press turns them off too.
                   # Light groups that contain one of these lights are left alone, because turning off the
                   # group would turn off the light as well.
                   - variables:
@@ -331,14 +331,6 @@ action:
                           {% endif %}
                         {% endfor %}
                         {{ ns.lights }}
-                      # Lights that stay on and support brightness, with their current brightness, so they
-                      # can be restored after each blink.
-                      off_keep_on_brightness: >-
-                        {% set ns = namespace(lights=[]) %}
-                        {% for light in expand(off_keep_lights_on) if light.attributes.brightness is number %}
-                          {% set ns.lights = ns.lights + [[light.entity_id, light.attributes.brightness]] %}
-                        {% endfor %}
-                        {{ ns.lights }}
                   - if:
                       - condition: template
                         value_template: "{{ off_keep_lights_on | count > 0 and off_other_lights_on | count > 0 }}"
@@ -349,29 +341,6 @@ action:
                         alias: Turn off all lights except the ones that stay on
                         data:
                           transition: 0.1
-                      - alias: Blink the lights that stay on
-                        repeat:
-                          count: "{{ off_keep_on_blink_count if off_keep_on_brightness | count > 0 else 0 }}"
-                          sequence:
-                            - service: light.turn_on
-                              target:
-                                entity_id: "{{ off_keep_on_brightness | map(attribute=0) | list }}"
-                              data:
-                                brightness: "{{ off_keep_on_blink_brightness }}"
-                                transition: 0
-                            - delay:
-                                milliseconds: "{{ off_keep_on_blink_ms }}"
-                            - repeat:
-                                for_each: "{{ off_keep_on_brightness }}"
-                                sequence:
-                                  - service: light.turn_on
-                                    target:
-                                      entity_id: "{{ repeat.item[0] }}"
-                                    data:
-                                      brightness: "{{ repeat.item[1] }}"
-                                      transition: 0
-                            - delay:
-                                milliseconds: "{{ off_keep_on_blink_ms }}"
                     else:
                       - service: light.turn_off
                         entity_id: all
@@ -628,11 +597,6 @@ variables:
   target_lights_on: "{{ expand(target_lights) | selectattr('state', 'eq', 'on') | list }}"
   is_light_off: "{{ target_lights_on | count == 0 }}"
   off_keep_on_lights: !input "off_keep_on_lights"
-  # Blinks of the lights that stay on: number of blinks, milliseconds dark and bright, and the
-  # brightness (0-255) they dip to.
-  off_keep_on_blink_count: 2
-  off_keep_on_blink_ms: 300
-  off_keep_on_blink_brightness: 10
   dim_duration: !input "dim_duration"
   dim_no_blink_lights: !input "dim_no_blink_lights"
   # Long press dimming: lowest brightness (0-255) and seconds without a further "long press" event
