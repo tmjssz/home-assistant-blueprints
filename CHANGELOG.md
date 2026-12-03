@@ -6,15 +6,18 @@ All notable changes to the blueprints in this repository, newest first.
 
 ### 2026.12.2
 
-New optional input **Independent lights** for lights that are switched on and off on their own, e.g. a decoration light with its own schedule:
+New optional input **Lights to dim with click + hold**:
 
-- A single press ignores them. They don't count as "lights on" in the area, so if only they are on, the press turns on a scene. Turning the area off leaves them as they are.
-- **Dim lights** dims them together with the other lights that are on, but doesn't turn them on when all lights are off.
-- **Turn off all lights**: the first long press turns off all lights except these. Once no other light is on, the next long press turns them off too. Only single lights are turned off, no light groups, because a group that contains one of these lights (also nested in another group) would turn it off as well. The groups go off anyway once their lights are off.
-- The **Turn off all lights** long press now waits until the button is released, so holding it longer doesn't count as a second long press.
-- A single press now turns off the single lights of the area instead of the area itself, so independent lights in a light group of the area stay on.
+- Click once and then press and hold the button to dim these lights, e.g. a decoration light outside the area. Dims like **Dim lights**, but only these lights, and works with both long press actions.
+- While one of these lights is on, a single press waits about a second for the hold before it switches the scenes, so it reacts a bit later. While they are all off, nothing changes.
 
-Without independent lights, the button works as before.
+New optional input **Lights that stay on** for the **Turn off all lights** long press action:
+
+- The first long press turns off all lights except these. Once no other light is on, the next long press turns them off too.
+- Only single lights are turned off, no light groups, because a group that contains one of these lights (also nested in another group) would turn it off as well. The groups go off anyway once their lights are off.
+- The long press now waits until the button is released, so holding it longer doesn't count as a second long press.
+
+Without lights in the new inputs, the button works as before.
 
 ### 2026.12.1
 
