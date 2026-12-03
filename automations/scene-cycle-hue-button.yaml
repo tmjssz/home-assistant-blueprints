@@ -12,7 +12,8 @@ blueprint:
     - Cycles through multiple scenes on consecutive button presses
     - Start the cycle with the first scene or the last active scene when the lights are off
     - Start cycle with the last active scene and reset to the first one on the next button press
-    - Smoothly brighten the lights that are on while holding the button (at maximum brightness they blink briefly and then start over from the minimum if you keep holding), or turn off all lights on long button press (optionally keeping some lights on until the next long press)
+    - Smoothly brighten the lights that are on while holding the button (at maximum brightness they blink briefly and then start over from the minimum if you keep holding), or turn off all lights on long button press
+    - Independent lights (e.g. a decoration light with its own schedule) that the button doesn't switch on and off, but dims together with the other lights
     - Custom actions
 
     ## How to use
@@ -143,12 +144,14 @@ blueprint:
               value: dim
             - label: Turn off all lights
               value: turn_off_all_lights
-    off_keep_on_lights:
-      name: Lights that stay on (optional)
+    independent_lights:
+      name: Independent lights (optional)
       description: >-
-        Only used with the "Turn off all lights" long press action. These lights stay on with the first long
-        press. Once no other light is on, the next long press turns them off too.
-        Useful for lights with their own schedule, e.g. a decoration light.
+        Lights that are switched on and off on their own, e.g. a decoration light with its own schedule.
+        A single press ignores them: they don't count as "lights on" in the area, and they stay as they are
+        when the lights in the area are turned off. "Dim lights" dims them together with the other lights
+        that are on, but doesn't turn them on. With "Turn off all lights" they stay on with the first long
+        press, and once no other light is on, the next long press turns them off too.
       default: []
       selector:
         entity:
@@ -301,9 +304,11 @@ action:
                       entity_id: "{{ scene_state_counter_helper }}"
                   - sequence: !input action_cycle
             else:
+              # Turn off the single lights instead of the whole area, so the independent lights stay
+              # on, also when they are part of a light group in the area.
               - service: light.turn_off
                 target:
-                  area_id: "{{ target_area }}"
+                  entity_id: "{{ target_single_lights }}"
               - sequence: !input action_turn_off
       - conditions:
           - condition: trigger
@@ -315,21 +320,21 @@ action:
                   - condition: template
                     value_template: "{{ action_long_press == 'turn_off_all_lights' }}"
                 sequence:
-                  # Lights in "Lights that stay on" stay on with the first long press. Once no other light
+                  # Independent lights stay on with the first long press. Once no other light
                   # is on anymore, the next long press turns them off too.
                   # Only single lights are turned off, no light groups (they have an "entity_id" attribute).
                   # A group may contain one of these lights, also nested in another group, and turning it off
                   # would turn off that light as well. The groups go off anyway once their lights are off.
                   - variables:
-                      off_keep_lights_on: "{{ off_keep_on_lights | select('is_state', 'on') | list }}"
+                      independent_lights_on: "{{ independent_lights | select('is_state', 'on') | list }}"
                       off_other_lights_on: >-
                         {{ states.light | selectattr('state', 'eq', 'on')
-                           | rejectattr('entity_id', 'in', off_keep_on_lights)
+                           | rejectattr('entity_id', 'in', independent_lights)
                            | rejectattr('attributes.entity_id', 'defined')
                            | map(attribute='entity_id') | list }}
                   - if:
                       - condition: template
-                        value_template: "{{ off_keep_lights_on | count > 0 and off_other_lights_on | count > 0 }}"
+                        value_template: "{{ independent_lights_on | count > 0 and off_other_lights_on | count > 0 }}"
                     then:
                       - service: light.turn_off
                         target:
@@ -374,7 +379,7 @@ action:
                   # the area are off, turn them on at minimum brightness and dim them up from there.
                   - variables:
                       dim_lights_on: "{{ expand(target_lights) | selectattr('state', 'eq', 'on') | selectattr('attributes.brightness', 'defined') | rejectattr('attributes.brightness', 'none') | map(attribute='entity_id') | list }}"
-                      dim_lights: "{{ dim_lights_on if dim_lights_on | count > 0 else target_lights }}"
+                      dim_lights: "{{ dim_lights_on if dim_lights_on | count > 0 else target_single_lights }}"
                       dim_blink_lights: "{{ dim_lights | reject('in', dim_no_blink_lights) | list }}"
                       # If all lights are already at maximum brightness, start directly from the minimum.
                       dim_start_from_min: "{{ dim_lights_on | count == 0 or dim_lights_on | map('state_attr', 'brightness') | map('int', 0) | min >= 255 }}"
@@ -589,10 +594,12 @@ variables:
 
   next_scene_index: "{{ scene_state_counter_value % scenes_default|length }}"
   next_scene: "{{ scenes_default[next_scene_index] }}"
+  independent_lights: !input "independent_lights"
   target_lights: "{{ area_entities(target_area) | select('match', '^light\\..+') | list }}"
-  target_lights_on: "{{ expand(target_lights) | selectattr('state', 'eq', 'on') | list }}"
+  # Single lights in the area (groups expanded) without the independent lights.
+  target_single_lights: "{{ expand(target_lights) | map(attribute='entity_id') | unique | reject('in', independent_lights) | list }}"
+  target_lights_on: "{{ expand(target_single_lights) | selectattr('state', 'eq', 'on') | list }}"
   is_light_off: "{{ target_lights_on | count == 0 }}"
-  off_keep_on_lights: !input "off_keep_on_lights"
   dim_duration: !input "dim_duration"
   dim_no_blink_lights: !input "dim_no_blink_lights"
   # Long press dimming: lowest brightness (0-255) and seconds without a further "long press" event
