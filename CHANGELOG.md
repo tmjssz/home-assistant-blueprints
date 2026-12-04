@@ -6,10 +6,9 @@ All notable changes to the blueprints in this repository, newest first.
 
 ### 2026.12.2
 
-New optional input **Lights to dim with click + hold**:
+New optional input **Lights to dim when the area is off** for the **Dim lights** long press action:
 
-- Click once and then press and hold the button to dim these lights, e.g. a decoration light outside the area. Dims like **Dim lights**, but only these lights, and works with both long press actions.
-- While one of these lights is on, a single press waits about a second for the hold before it switches the scenes, so it reacts a bit later. While they are all off, nothing changes.
+- If none of the lights in the area is on, a long press dims these lights instead, e.g. a decoration light outside the area. If lights in the area are on, only those are dimmed.
 
 New optional input **Lights that stay on** for the **Turn off all lights** long press action:
 

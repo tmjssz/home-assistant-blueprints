@@ -13,7 +13,7 @@ blueprint:
     - Start the cycle with the first scene or the last active scene when the lights are off
     - Start cycle with the last active scene and reset to the first one on the next button press
     - Smoothly brighten the lights that are on while holding the button (at maximum brightness they blink briefly and then start over from the minimum if you keep holding), or turn off all lights on long button press
-    - Click + hold to dim other lights, e.g. a decoration light outside the area
+    - Dim a light outside the area (e.g. a decoration light) with a long press while the area is off
     - Custom actions
 
     ## How to use
@@ -144,12 +144,11 @@ blueprint:
               value: dim
             - label: Turn off all lights
               value: turn_off_all_lights
-    click_hold_lights:
-      name: Lights to dim with click + hold (optional)
+    dim_when_off_lights:
+      name: Lights to dim when the area is off (optional)
       description: >-
-        Click once and then press and hold the button to dim these lights, e.g. a decoration light outside
-        the area. Works like "Dim lights", but only for these lights. While one of them is on, a single press
-        waits about a second for the hold before it switches the scenes, so it reacts a bit later.
+        Lights outside the area, e.g. a decoration light, that "Dim lights" dims when none of the lights
+        in the area is on. If lights in the area are on, only those are dimmed.
       default: []
       selector:
         entity:
@@ -230,23 +229,11 @@ trigger:
 condition: []
 
 action:
-  # Click + hold: after a single press, wait a moment for the button to be held. Only while one of the
-  # "click + hold" lights is on, so the single press doesn't react later otherwise.
-  - wait_for_trigger:
-      - device_id: !input button
-        domain: zha
-        platform: device
-        type: remote_button_long_press
-        subtype: turn_on
-    timeout:
-      seconds: "{{ click_hold_wait if trigger.id == 'Single press' and click_hold_lights | select('is_state', 'on') | list | count > 0 else 0 }}"
-    continue_on_timeout: true
-  - variables:
-      press: "{{ 'Click and hold' if wait.trigger is not none else trigger.id }}"
   - choose:
       - conditions:
-          - condition: template
-            value_template: "{{ press == 'Single press' }}"
+          - condition: trigger
+            id:
+              - Single press
         sequence:
           - if:
               - condition: or
@@ -331,13 +318,14 @@ action:
                   area_id: "{{ target_area }}"
               - sequence: !input action_turn_off
       - conditions:
-          - condition: template
-            value_template: "{{ press in ['Continuously pressed', 'Click and hold'] }}"
+          - condition: trigger
+            id:
+              - Continuously pressed
         sequence:
           - choose:
               - conditions:
                   - condition: template
-                    value_template: "{{ press == 'Continuously pressed' and action_long_press == 'turn_off_all_lights' }}"
+                    value_template: "{{ action_long_press == 'turn_off_all_lights' }}"
                 sequence:
                   # Lights in "Lights that stay on" stay on with the first long press. Once no other light
                   # is on anymore, the next long press turns them off too.
@@ -392,15 +380,16 @@ action:
                           value_template: "{{ wait.trigger is none or wait.trigger.id != 'hold' }}"
               - conditions:
                   - condition: template
-                    value_template: "{{ press == 'Click and hold' or action_long_press == 'dim' }}"
+                    value_template: "{{ action_long_press == 'dim' }}"
                 sequence:
-                  # Dim only the lights that are already on (and support brightness). If all lights are
-                  # off, turn them on at minimum brightness and dim them up from there.
-                  # Click + hold dims the "click + hold" lights, a long press the lights of the area.
+                  # Dim only the lights of the area that are already on (and support brightness). If none
+                  # of them is on, dim the "dim when the area is off" lights that are on instead. If those
+                  # are off too, turn the lights of the area on at minimum brightness and dim them up.
                   - variables:
-                      dim_source_lights: "{{ click_hold_lights if press == 'Click and hold' else target_lights }}"
-                      dim_lights_on: "{{ expand(dim_source_lights) | selectattr('state', 'eq', 'on') | selectattr('attributes.brightness', 'defined') | rejectattr('attributes.brightness', 'none') | map(attribute='entity_id') | list }}"
-                      dim_lights: "{{ dim_lights_on if dim_lights_on | count > 0 else dim_source_lights }}"
+                      dim_area_lights_on: "{{ expand(target_lights) | selectattr('state', 'eq', 'on') | selectattr('attributes.brightness', 'defined') | rejectattr('attributes.brightness', 'none') | map(attribute='entity_id') | list }}"
+                      dim_extra_lights_on: "{{ expand(dim_when_off_lights) | selectattr('state', 'eq', 'on') | selectattr('attributes.brightness', 'defined') | rejectattr('attributes.brightness', 'none') | map(attribute='entity_id') | list }}"
+                      dim_lights_on: "{{ dim_area_lights_on if dim_area_lights_on | count > 0 else dim_extra_lights_on }}"
+                      dim_lights: "{{ dim_lights_on if dim_lights_on | count > 0 else target_lights }}"
                       dim_blink_lights: "{{ dim_lights | reject('in', dim_no_blink_lights) | list }}"
                       # If all lights are already at maximum brightness, start directly from the minimum.
                       dim_start_from_min: "{{ dim_lights_on | count == 0 or dim_lights_on | map('state_attr', 'brightness') | map('int', 0) | min >= 255 }}"
@@ -616,10 +605,7 @@ variables:
   next_scene_index: "{{ scene_state_counter_value % scenes_default|length }}"
   next_scene: "{{ scenes_default[next_scene_index] }}"
   off_keep_on_lights: !input "off_keep_on_lights"
-  click_hold_lights: !input "click_hold_lights"
-  # Seconds a single press waits for the button to be held (click + hold). The button reports the
-  # hold about 0.65 s after the single press.
-  click_hold_wait: 1
+  dim_when_off_lights: !input "dim_when_off_lights"
   target_lights: "{{ area_entities(target_area) | select('match', '^light\\..+') | list }}"
   target_lights_on: "{{ expand(target_lights) | selectattr('state', 'eq', 'on') | list }}"
   is_light_off: "{{ target_lights_on | count == 0 }}"
