@@ -3,7 +3,7 @@ blueprint:
   description: |
     Switch between multiple scenes on Philips Hue Smart button clicks.
 
-    ℹ️ **Version**: 2026.12.2
+    ℹ️ **Version**: 2026.12.3
 
     🐈‍⬛ **GitHub**: https://github.com/tmjssz/home-assistant-blueprints
 
@@ -70,7 +70,7 @@ blueprint:
           multiple: false
     scene_state_counter_helper:
       name: Scene state counter helper
-      description: Define a counter helper which stores the number of clicks in a row. This is needed to cycle through the scenes.
+      description: Define a counter helper which stores the last active scene. This is needed to cycle through the scenes. Don't set a maximum on it below twice the number of scenes.
       selector:
         entity:
           filter:
@@ -281,25 +281,19 @@ action:
                               entity_id: "{{ last_active_scene }}"
                             data:
                               transition: 0
-                          # Limit counter number to the number of scenes. This does not change the current scene state but
-                          # just avoids the counter to keep growing indefinitely.
-                          # We don't set the counter to 0, because the automation would pick up the first scene next time,
-                          # instead of the last active one.
-                          # If the counter is currently 0 (which only happens when the automation runs the very first time
-                          # with a freh counter), we set it to 1 to make sure, the first scene is "stored" as the last active.
+                          # Store the scene just turned on as the last active one (counter = its position, 1 to
+                          # number of scenes). In "last active + then first" mode, the number of scenes is added on
+                          # top, so the next press within the timeout starts over with the first scene, while the
+                          # counter still points to the scene that is on now. Not needed if that is the first scene.
                           - service: counter.set_value
                             target:
                               entity_id: "{{ scene_state_counter_helper }}"
                             data:
                               value: >-
-                                {% if start_cycle_scene == 'last_active' and next_scene_index > 0 %}
-                                  {{ next_scene_index }}
-                                {% elif start_cycle_scene == 'last_active_then_first' and next_scene_index == 1 %}
-                                  {{ next_scene_index }}
-                                {% elif scene_state_counter_value > 0 %}
-                                  {{ scenes_default|length }}
+                                {% if start_cycle_scene == 'last_active_then_first' and last_active_index > 0 %}
+                                  {{ last_active_index + 1 + scene_count }}
                                 {% else %}
-                                  {{ 1 }}
+                                  {{ last_active_index + 1 }}
                                 {% endif %}
                   - sequence: !input action_turn_on
                 else:
@@ -308,9 +302,11 @@ action:
                       entity_id: "{{ next_scene }}"
                     data:
                       transition: 0
-                  - service: counter.increment
+                  - service: counter.set_value
                     target:
                       entity_id: "{{ scene_state_counter_helper }}"
+                    data:
+                      value: "{{ next_scene_index + 1 }}"
                   - sequence: !input action_cycle
             else:
               - service: light.turn_off
@@ -592,17 +588,17 @@ variables:
   scene_state_counter_value: "{{ states(scene_state_counter_helper) | int }}"
   first_scene: "{{ scenes_default[0] }}"
 
-  # If the counter is 0 (which only happens when the automation runs the very first time with a
-  # freh counter), we pick the first scene from the default scenes list. Otherwise, we pick the
-  # last active scene.
-  last_active_scene: |
-    {% if scene_state_counter_value == 0 %}
-      {{ first_scene }}
-    {% else %}
-      {{ scenes_default[(scene_state_counter_value - 1) % scenes_default|length] }}
-    {% endif %}
+  scene_count: "{{ scenes_default | length }}"
 
-  next_scene_index: "{{ scene_state_counter_value % scenes_default|length }}"
+  # The counter holds the position (1 to number of scenes) of the last active scene. In "last active
+  # + then first" mode, a value above the number of scenes means the lights were just turned on with
+  # that scene and the next press starts over with the first scene. If the counter is 0 (which only
+  # happens when the automation runs the very first time with a fresh counter), we pick the first scene.
+  last_active_index: "{{ 0 if scene_state_counter_value <= 0 else (scene_state_counter_value - 1) % scene_count }}"
+  last_active_scene: "{{ scenes_default[last_active_index] }}"
+  start_over: "{{ start_cycle_scene == 'last_active_then_first' and scene_state_counter_value > scene_count }}"
+
+  next_scene_index: "{{ 0 if start_over else scene_state_counter_value % scene_count }}"
   next_scene: "{{ scenes_default[next_scene_index] }}"
   off_keep_on_lights: !input "off_keep_on_lights"
   dim_when_off_lights: !input "dim_when_off_lights"
