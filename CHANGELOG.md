@@ -4,6 +4,13 @@ All notable changes to the blueprints in this repository, newest first.
 
 ## 🔘 Scene Cycle Button (Philips Hue)
 
+### 2026.12.3
+
+Fixed **Last active scene + then first scene**:
+
+- Turning the lights on and then off again without pressing a second time made the last scene in the list the "last active" one. The next time, the button turned on that scene instead of the one that was really on last.
+- The counter helper now always holds the position of the last active scene and no longer grows with every press.
+
 ### 2026.12.2
 
 New optional input **Lights to dim when the area is off** for the **Dim lights** long press action:
