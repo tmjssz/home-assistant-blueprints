@@ -66,7 +66,7 @@ blueprint:
               multiple: true
         trigger_illuminance_sensor:
           name: Illuminance Sensor
-          description: The sensor that measures the illuminace value during the day.
+          description: The sensor that measures the illuminance value during the day.
           selector:
             entity:
               filter:
