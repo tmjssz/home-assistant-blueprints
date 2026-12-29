@@ -1,0 +1,20 @@
+version: "0.2"
+language: en-US,en-GB
+dictionaries: [python, bash]
+ignorePaths:
+  - requirements-test.txt
+ignoreRegExpList:
+  - "/%2F/g" # Encoded slash in the import links
+words:
+  - addopts
+  - caplog
+  - endfor
+  - hass
+  - homeassistant
+  - levle
+  - rejectattr
+  - Schwarz
+  - selectattr
+  - testpaths
+  - tmjssz
+  - Zigbee

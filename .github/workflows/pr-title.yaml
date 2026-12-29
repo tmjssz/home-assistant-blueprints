@@ -1,0 +1,23 @@
+name: PR title
+
+# The title becomes the commit message on main when the PR is squash-merged.
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  semantic:
+    name: Semantic title
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check the title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          if [[ ! "$TITLE" =~ ^(feat|fix|refactor|style|ci|docs|test|chore)(\([a-z0-9-]+\))?!?:\ .+[^.]$ ]]; then
+            echo "::error::Use a title like 'fix: turn on the last active scene' (feat, fix, refactor, style, ci, docs, test or chore, no period at the end)"
+            exit 1
+          fi

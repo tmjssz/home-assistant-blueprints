@@ -1,0 +1,6 @@
+# Dependabot keeps these up to date. The weekly CI run also tests the newest
+# stable and beta release of Home Assistant.
+homeassistant==2026.12.3
+pytest==9.0.3
+pytest-asyncio==1.3.0
+pytest-xdist==3.8.0
