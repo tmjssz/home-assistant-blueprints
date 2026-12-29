@@ -1,0 +1,63 @@
+name: Input changes
+
+# Comments on a pull request which blueprint inputs change and what that means
+# for existing automations. Updates its comment on every push and deletes it
+# once no blueprint is changed anymore.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: input-changes-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  comment:
+    name: Comment
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # To compare with the base branch.
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - run: pip install pyyaml
+      - name: Compare the inputs
+        env:
+          BASE: origin/${{ github.base_ref }}
+        run: |
+          python scripts/input_changes.py "$BASE" > "$RUNNER_TEMP/comment.md"
+          cat "$RUNNER_TEMP/comment.md" >> "$GITHUB_STEP_SUMMARY"
+      # Pull requests from forks and Dependabot get a read-only token. Their
+      # result is only in the summary of the run.
+      - name: Update the comment
+        if: >-
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.actor != 'dependabot[bot]'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          marker="<!-- input-changes -->"
+          file="$RUNNER_TEMP/comment.md"
+          id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" |
+            head -n 1)
+          if [[ ! -s "$file" ]]; then
+            if [[ -n "$id" ]]; then
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/comments/$id"
+            fi
+            exit 0
+          fi
+          body=$(printf '%s\n%s' "$marker" "$(cat "$file")")
+          if [[ -n "$id" ]]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -f body="$body" --silent
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body="$body" --silent
+          fi

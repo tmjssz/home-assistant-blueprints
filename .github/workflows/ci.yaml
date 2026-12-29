@@ -106,3 +106,32 @@ jobs:
         env:
           FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
         run: '[[ "$FAILED" == false ]]'
+
+  release:
+    name: Release
+    # Only on main, and only if everything above passed.
+    if: github.event_name == 'push'
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # With all tags, to find what's new since the last release.
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - run: pip install pyyaml
+      - name: Create a release if a blueprint has a new version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(python scripts/release_notes.py "$RUNNER_TEMP/notes.md")
+          if [[ -z "$tag" ]]; then
+            echo "No new versions since the last release."
+            exit 0
+          fi
+          gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --notes-file "$RUNNER_TEMP/notes.md"
