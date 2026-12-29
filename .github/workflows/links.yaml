@@ -1,0 +1,29 @@
+name: Links
+
+# Weekly instead of on every pull request, because a website that is down
+# shouldn't block a change. GitHub sends an email when a scheduled run fails.
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+  pull_request:
+    # To test changes to this workflow.
+    paths: [.github/workflows/links.yaml]
+
+permissions:
+  contents: read
+
+jobs:
+  links:
+    name: Dead links
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      # Some websites answer 403 or 429 to scripts, although the page exists.
+      - uses: lycheeverse/lychee-action@v2.9.0
+        with:
+          args: >-
+            --no-progress --verbose --max-retries 3 --retry-wait-time 10
+            --accept "200..=299,403,429"
+            README.md CHANGELOG.md "automations/*.yaml"

@@ -61,6 +61,15 @@ def flat_inputs(inputs):
     return result
 
 
+def options(definition):
+    """The values to choose from, if the input has a select selector."""
+    select = (definition.get("selector") or {}).get("select") or {}
+    return [
+        option["value"] if isinstance(option, dict) else option
+        for option in select.get("options", [])
+    ]
+
+
 def version_of(blueprint):
     match = VERSION.search(blueprint["blueprint"].get("description") or "")
     return match and match[1]
@@ -131,7 +140,16 @@ def without_texts(node, inside_inputs=False):
             for key, value in node.items()
             if inside_inputs or key not in TEXTS
         }
+    if isinstance(node, list):
+        return [without_texts(value) for value in node]
     return node
+
+
+def same_logic(old, new):
+    """Whether only the metadata and inputs differ."""
+    return {k: v for k, v in old.items() if k != "blueprint"} == {
+        k: v for k, v in new.items() if k != "blueprint"
+    }
 
 
 def breaking_changes(old, new):
@@ -146,6 +164,10 @@ def breaking_changes(old, new):
                 yield f"new input {name} has no default"
             elif "default" in before[name]:
                 yield f"input {name} no longer has a default"
+        if name in before:
+            for option in options(before[name]):
+                if option not in options(after[name]):
+                    yield f"input {name} no longer has the option {option}"
 
 
 def check_change(old_text, new_text, changelog):
@@ -157,11 +179,9 @@ def check_change(old_text, new_text, changelog):
 
     if version_key(after) < version_key(before):
         yield f"the version went down from {before} to {after}"
-    same_logic = {k: v for k, v in old.items() if k != "blueprint"} == {
-        k: v for k, v in new.items() if k != "blueprint"
-    }
     if after == before and not (
-        same_logic and without_texts(old["blueprint"]) == without_texts(new["blueprint"])
+        same_logic(old, new)
+        and without_texts(old["blueprint"]) == without_texts(new["blueprint"])
     ):
         yield f"the blueprint changed, but still has version {before}"
 

@@ -95,6 +95,12 @@ def test_compares_with_the_previous_version(changes, problem):
     assert found == [] if problem is None else any(problem in text for text in found)
 
 
+def test_removed_option_is_breaking():
+    old = BLUEPRINT.replace("number:", "select:\n              options: [low, {label: High, value: high}]")
+    new = old.replace("[low, {label: High, value: high}]", "[low]").replace(*NEXT)
+    assert "no longer has the option high" in "".join(check_change(old, new, NEXT_CHANGELOG))
+
+
 def test_breaking_change_is_fine_when_the_changelog_says_so():
     new = BLUEPRINT.replace("          default: 5\n", "").replace(*NEXT)
     changelog = NEXT_CHANGELOG.replace("- More.", "- **Breaking**: choose a level.")
