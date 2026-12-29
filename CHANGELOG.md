@@ -45,7 +45,7 @@ Reworked the **Dim lights** long press action:
 
 ### 2025.1.0
 
-- New option for **Start scene cycle with**: *Last active scene + then first scene*. The cycle starts with the last active scene, and the next press starts over with the first scene.
+- New option for **Start scene cycle with**: _Last active scene + then first scene_. The cycle starts with the last active scene, and the next press starts over with the first scene.
 
 ### 2024.10.1
 
@@ -53,7 +53,7 @@ Reworked the **Dim lights** long press action:
 
 ### 2024.10.0
 
-- Renamed the blueprint to *Scene Cycle Button (Philips Hue)*, because it only works with Philips Hue Smart buttons.
+- Renamed the blueprint to _Scene Cycle Button (Philips Hue)_, because it only works with Philips Hue Smart buttons.
 - New inputs: target **area**, **counter helper** for the number of presses in a row, the **scenes** to cycle through, and whether to start the cycle with the first or the last active scene.
 - Actions for long, double and triple press.
 - Long press dims all lights in the area instead of a single light.

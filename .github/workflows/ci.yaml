@@ -1,0 +1,108 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    # Weekly, to catch breaking changes in new Home Assistant releases.
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  format:
+    name: Formatting
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: npx --yes prettier@3.10.3 --check .
+
+  spelling:
+    name: Spelling
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: git ls-files -z | xargs -0 npx --yes cspell@10.7.0 --dot --no-progress
+
+  workflows:
+    name: Workflows
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      # Also runs ShellCheck on the scripts in the workflows.
+      - run: pipx run actionlint-py==1.7.12.25
+
+  consistency:
+    name: Versions, README and changelog
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # To compare with the version on the base branch.
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - run: pip install pyyaml
+      - name: Check blueprints
+        env:
+          BASE: ${{ github.base_ref && format('origin/{0}', github.base_ref) }}
+        run: python scripts/check_blueprints.py ${BASE:+--base "$BASE"}
+
+  test:
+    name: Tests (Home Assistant ${{ matrix.home-assistant }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # Pull requests use the version in requirements-test.txt, so a new Home
+        # Assistant release can't break an unrelated change.
+        home-assistant: >-
+          ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+          && '["pinned", "latest", "beta"]' || '["pinned"]') }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements-test.txt
+      - name: Install Home Assistant and pytest
+        env:
+          VERSION: ${{ matrix.home-assistant }}
+        run: |
+          if [[ "$VERSION" != pinned ]]; then
+            sed -i 's/^homeassistant==.*/homeassistant/' requirements-test.txt
+          fi
+          # --pre would also install pre-releases of everything else.
+          if [[ "$VERSION" == beta ]]; then
+            sed -i 's/^homeassistant$/homeassistant>=2026.1.0b0/' requirements-test.txt
+          fi
+          pip install -r requirements-test.txt
+          pip show homeassistant | grep ^Version
+      - run: python -m pytest -n auto
+
+  # One check to require in a branch ruleset, whatever jobs run above.
+  ci:
+    name: CI passed
+    if: always()
+    needs: [format, spelling, workflows, consistency, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check the results of all jobs
+        env:
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        run: '[[ "$FAILED" == false ]]'
