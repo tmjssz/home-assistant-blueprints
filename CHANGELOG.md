@@ -4,6 +4,15 @@ All notable changes to the blueprints in this repository, newest first.
 
 ## 🔘 Scene Cycle Button (Philips Hue)
 
+### 2026.12.5
+
+The **Buttons** input takes several buttons, so buttons that do the same no longer need an automation each:
+
+- All buttons of an automation share the button press timeout: a press on one button and then on another one switches to the next scene.
+- Only one button works at a time. While one is held, presses on the others are ignored.
+- Existing automations with a single button work as before.
+- The automation now listens to ZHA events instead of device triggers, which only take one device. Presses of other Hue buttons therefore show up in its traces as stopped by the condition.
+
 ### 2026.12.4
 
 The **Button** input only offers buttons that are paired through ZHA:

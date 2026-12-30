@@ -11,6 +11,16 @@ BLUEPRINT = "tmjssz/scene-cycle-hue-button.yaml"
 TIMEOUT = 1  # Button press timeout in seconds
 FLOOR = 3  # Lowest dimming brightness
 
+# The commands of a Hue Smart button (ROM001) in the events of ZHA, from its ZHA quirk.
+COMMANDS = {
+    "short_press": "on_press",
+    "short_release": "on_short_release",
+    "long_press": "on_hold",
+    "long_release": "on_long_release",
+    "double_press": "on_double_press",
+    "triple_press": "on_triple_press",
+}
+
 
 class Button:
     def __init__(self, home, device_id):
@@ -19,7 +29,7 @@ class Button:
 
     def fire(self, event):
         self.home.hass.bus.async_fire(
-            "fake_zha_button", {"device_id": self.device_id, "type": f"remote_button_{event}"}
+            "zha_event", {"device_id": self.device_id, "command": COMMANDS[event]}
         )
 
     async def press(self, event="short_release"):
@@ -42,20 +52,21 @@ class Button:
 
 
 @pytest.fixture
-async def room(home, button):
+async def room(home):
     """Living room with two lights and three scenes. Returns a function that adds the automation."""
     home.lamp = await home.light("lamp", area="Living room")
     home.spot = await home.light("spot", area="Living room")
     home.star = await home.light("star")
     await home.scenes(one={"lamp": 50}, two={"lamp": 100}, three={"lamp": 200})
     await home.setup("counter", {"presses": {}})
-    home.button = Button(home, button)
+    home.button = Button(home, "button")
+    home.other_button = Button(home, "other button")
 
     async def start(**inputs):
         await home.automations(
             BLUEPRINT,
             test={
-                "button": button,
+                "button": ["button"],
                 "target_area": "living_room",
                 "scene_state_counter_helper": "counter.presses",
                 "scenes_default": ["scene.one", "scene.two", "scene.three"],
@@ -72,25 +83,60 @@ async def room(home, button):
 # Button input
 
 
-def _device_trigger_domains(node):
-    """The integrations of all device triggers, also those the actions wait for."""
+def _triggers(node):
+    """All triggers, also those the actions wait for."""
     if isinstance(node, dict):
-        if node.get("platform") == "device":
-            yield node["domain"]
+        if "platform" in node:
+            yield node
         node = list(node.values())
     if isinstance(node, list):
         for value in node:
-            yield from _device_trigger_domains(value)
+            yield from _triggers(value)
 
 
 def test_only_offers_buttons_that_the_triggers_support():
     """Fixed in 2026.12.4: Hue Bridge buttons could be selected, but all triggers need ZHA."""
     blueprint = load_yaml_dict(str(BLUEPRINTS / "scene-cycle-hue-button.yaml"))
     selector = blueprint["blueprint"]["input"]["button"]["selector"]["device"]
-    supported = set(_device_trigger_domains(blueprint))
-    assert supported == {"zha"}
-    assert {device["integration"] for device in selector["filter"]} == supported
-    assert {entity["integration"] for entity in selector["entity"]} == supported
+    triggers = list(_triggers(blueprint))
+    assert {trigger["event_type"] for trigger in triggers} == {"zha_event"}
+    assert {trigger["event_data"]["command"] for trigger in triggers} <= set(COMMANDS.values())
+    assert {device["integration"] for device in selector["filter"]} == {"zha"}
+    assert {entity["integration"] for entity in selector["entity"]} == {"zha"}
+
+
+async def test_several_buttons_continue_the_same_cycle(room):
+    home = await room(button=["button", "other button"])
+    await home.button.press()
+    assert home.lamp.level == 50
+    await home.other_button.press()
+    assert home.lamp.level == 100
+    await home.button.press_later()
+    assert home.lamp.level is None
+
+
+async def test_single_button_that_is_not_a_list(room):
+    """Automations from before 2026.12.5 have the ID of one button."""
+    home = await room(button="button")
+    await home.other_button.press()
+    assert home.lamp.level is None
+    await home.button.press()
+    assert home.lamp.level == 50
+
+
+@pytest.mark.parametrize("name", ["button", "other_button"])
+async def test_every_button_dims_until_its_own_release(room, name):
+    home = await room(button=["button", "other button"], dim_duration=2)
+    held, other = home.button, home.other_button
+    if name == "other_button":
+        held, other = other, held
+    await _turn_on(home, "lamp", 50)
+    await held.hold(0.4, release=False)
+    other.fire("long_release")
+    await held.hold(0.4)
+    await home.idle()
+    # Like with one button: 50 + 0.8 s * 126 per second = 151.
+    assert 140 <= home.lamp.level <= 200
 
 
 # Single press
@@ -204,7 +250,11 @@ async def test_custom_actions(home, room):
 
 async def test_ignores_other_buttons(room):
     home = await room()
-    home.button.device_id = "another button"
+    await home.button.press()
+    await asyncio.sleep(TIMEOUT + 0.1)
+    # Doesn't count as a press within the timeout either.
+    await home.other_button.press()
+    assert home.lamp.level == 50
     await home.button.press()
     assert home.lamp.level is None
 
