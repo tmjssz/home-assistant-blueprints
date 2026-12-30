@@ -4,6 +4,13 @@ All notable changes to the blueprints in this repository, newest first.
 
 ## 🔘 Scene Cycle Button (Philips Hue)
 
+### 2026.12.4
+
+The **Button** input only offers buttons that are paired through ZHA:
+
+- Buttons connected to a Hue Bridge could be selected in some versions of Home Assistant, but never worked, because the blueprint only reacts to ZHA buttons. The automation was just unavailable.
+- Nothing changes for automations with a ZHA button.
+
 ### 2026.12.3
 
 Fixed **Last active scene + then first scene**:

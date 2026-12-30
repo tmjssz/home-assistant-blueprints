@@ -3,7 +3,9 @@ blueprint:
   description: |
     Switch between multiple scenes on Philips Hue Smart button clicks.
 
-    ℹ️ **Version**: 2026.12.3
+    ⚠️ The button has to be paired with Home Assistant through **ZHA** (Zigbee Home Automation). Buttons connected to a Hue Bridge don't work.
+
+    ℹ️ **Version**: 2026.12.4
 
     🐈‍⬛ **GitHub**: https://github.com/tmjssz/home-assistant-blueprints
 
@@ -34,7 +36,7 @@ blueprint:
   input:
     button:
       name: Button
-      description: This button will be used to cycle through the scenes. Only Philips Hue Smart buttons are supported.
+      description: This button will be used to cycle through the scenes. Only Philips Hue Smart buttons paired through ZHA are supported, not those connected to a Hue Bridge.
       selector:
         device:
           entity:
@@ -42,19 +44,8 @@ blueprint:
                 - sensor
               device_class:
                 - battery
-              integration: hue
-            - domain:
-                - sensor
-              device_class:
-                - battery
               integration: zha
           filter:
-            - integration: hue
-              model: Hue Smart button (ROM001)
-              manufacturer: Signify Netherlands B.V.
-            - integration: hue
-              model: Hue Smart button (ROM001)
-              manufacturer: Philips
             - integration: zha
               model: ROM001
               manufacturer: Signify Netherlands B.V.

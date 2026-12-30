@@ -4,6 +4,8 @@ import asyncio
 import time
 
 import pytest
+from conftest import BLUEPRINTS
+from homeassistant.util.yaml import load_yaml_dict
 
 BLUEPRINT = "tmjssz/scene-cycle-hue-button.yaml"
 TIMEOUT = 1  # Button press timeout in seconds
@@ -65,6 +67,30 @@ async def room(home, button):
         return home
 
     return start
+
+
+# Button input
+
+
+def _device_trigger_domains(node):
+    """The integrations of all device triggers, also those the actions wait for."""
+    if isinstance(node, dict):
+        if node.get("platform") == "device":
+            yield node["domain"]
+        node = list(node.values())
+    if isinstance(node, list):
+        for value in node:
+            yield from _device_trigger_domains(value)
+
+
+def test_only_offers_buttons_that_the_triggers_support():
+    """Fixed in 2026.12.4: Hue Bridge buttons could be selected, but all triggers need ZHA."""
+    blueprint = load_yaml_dict(str(BLUEPRINTS / "scene-cycle-hue-button.yaml"))
+    selector = blueprint["blueprint"]["input"]["button"]["selector"]["device"]
+    supported = set(_device_trigger_domains(blueprint))
+    assert supported == {"zha"}
+    assert {device["integration"] for device in selector["filter"]} == supported
+    assert {entity["integration"] for entity in selector["entity"]} == supported
 
 
 # Single press
