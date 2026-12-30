@@ -98,3 +98,15 @@ Reworked the **Dim lights** long press action:
 ### 2024.10.0
 
 - First version: activates scenes based on a trigger sensor, the time of day and the illuminance level, with day and night scenes and optional scene combinations for specific times of the day.
+
+## 🏖️ Vacation Lights
+
+### 2026.12.0
+
+- First version: turns on the lights in up to three rooms one after another in the evening while you're away. Times and scenes differ from day to day.
+
+## 🚨 Vacation Motion Alarm
+
+### 2026.12.0
+
+- First version: runs your own actions on motion while you're away and again for a summary once it is quiet, with an optional light and pause.

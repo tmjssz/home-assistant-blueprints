@@ -19,9 +19,17 @@ from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import entity
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
+from virtual_time import VirtualTimeLoop
 
 TESTS = Path(__file__).parent
 BLUEPRINTS = TESTS.parent / "automations"
+
+
+def pytest_asyncio_loop_factories(config, item):
+    """The vacation blueprints take whole evenings, so their tests skip the waiting."""
+    if item.path.stem.startswith("test_vacation"):
+        return {"virtual": VirtualTimeLoop}
+    return {"real": asyncio.new_event_loop}
 
 
 class FakeLight(LightEntity):
@@ -70,6 +78,7 @@ class Home:
     def __init__(self, hass):
         self.hass = hass
         self.events = []
+        self.expected_problems = []  # Parts of log messages that don't fail the test
 
     async def setup(self, domain, config):
         assert await async_setup_component(self.hass, domain, {domain: config})
@@ -171,5 +180,6 @@ async def home(tmp_path, caplog):
             ("homeassistant.components.automation", "homeassistant.helpers.template",
              "homeassistant.helpers.script", "homeassistant.components.blueprint")
         )
+        and not any(expected in record.getMessage() for expected in home.expected_problems)
     ]
     assert not problems, problems
