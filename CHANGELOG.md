@@ -103,7 +103,7 @@ Reworked the **Dim lights** long press action:
 
 ### 2026.12.0
 
-- First version: turns on the lights in up to three rooms one after another in the evening while you're away. Times and scenes differ from day to day.
+- First version: turns on the lights in any number of rooms one after another in the evening while you're away. Times and scenes differ from day to day.
 
 ## 🚨 Vacation Motion Alarm
 

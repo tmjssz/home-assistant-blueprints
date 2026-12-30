@@ -9,7 +9,7 @@ blueprint:
 
     ## ✨ Features
 
-    - Up to three rooms, each with its own scenes and times
+    - Any number of rooms, each with its own scenes and times
     - Start, duration and scene differ from day to day
     - The lights only go on after sunset
     - The plan of a day only depends on the date and the settings, so it stays the same after a restart
@@ -18,8 +18,8 @@ blueprint:
     ## How to use
 
     1. Select or create an **input boolean** that turns vacation mode on and off.
-    2. Select the **scenes** of the first room and the times when its lights go on.
-    3. Optionally add a second and third room. Only one room is lit at a time. If the times overlap, the first room in the list goes first.
+    2. Add the **rooms**, each with its scenes, the times when its lights go on and for how long.
+    3. Only one room is lit at a time. If the times overlap, the first room in the list goes first.
     4. Optionally get a message on motion while you're away with the **Vacation Motion Alarm** blueprint.
 
   domain: automation
@@ -36,140 +36,55 @@ blueprint:
         entity:
           filter:
             domain: input_boolean
-    room_1:
-      name: "Room 1"
-      icon: mdi:numeric-1-circle-outline
-      description: The default times suit a kitchen.
-      collapsed: false
-      input:
-        room_1_scenes:
-          name: Scenes
-          description: One of these scenes is picked every day. All of them should control the same lights.
-          selector:
-            entity:
-              filter:
-                - domain: scene
-              multiple: true
-        room_1_earliest_start:
-          name: Earliest start
-          description: The lights go on at this time at the earliest, and only after sunset.
-          default: "18:00:00"
-          selector:
-            time:
-        room_1_latest_start:
-          name: Latest start
-          description: The lights go on at this time at the latest, unless the sun is still up.
-          default: "18:45:00"
-          selector:
-            time:
-        room_1_min_duration:
-          name: Shortest duration
-          description: The lights stay on for at least this long.
-          default: 30
-          selector:
-            number:
-              min: 1
-              max: 360
-              unit_of_measurement: min
-        room_1_max_duration:
-          name: Longest duration
-          description: The lights stay on for at most this long.
-          default: 60
-          selector:
-            number:
-              min: 1
-              max: 360
-              unit_of_measurement: min
-    room_2:
-      name: "Room 2 (optional)"
-      icon: mdi:numeric-2-circle-outline
-      description: The default times suit a living room.
-      collapsed: true
-      input:
-        room_2_scenes:
-          name: Scenes
-          description: One of these scenes is picked every day. All of them should control the same lights.
-          default: []
-          selector:
-            entity:
-              filter:
-                - domain: scene
-              multiple: true
-        room_2_earliest_start:
-          name: Earliest start
-          description: The lights go on at this time at the earliest, and only after sunset.
-          default: "20:00:00"
-          selector:
-            time:
-        room_2_latest_start:
-          name: Latest start
-          description: The lights go on at this time at the latest, unless the sun is still up.
-          default: "20:30:00"
-          selector:
-            time:
-        room_2_min_duration:
-          name: Shortest duration
-          description: The lights stay on for at least this long.
-          default: 60
-          selector:
-            number:
-              min: 1
-              max: 360
-              unit_of_measurement: min
-        room_2_max_duration:
-          name: Longest duration
-          description: The lights stay on for at most this long.
-          default: 90
-          selector:
-            number:
-              min: 1
-              max: 360
-              unit_of_measurement: min
-    room_3:
-      name: "Room 3 (optional)"
-      icon: mdi:numeric-3-circle-outline
-      description: The default times suit a bedroom.
-      collapsed: true
-      input:
-        room_3_scenes:
-          name: Scenes
-          description: One of these scenes is picked every day. All of them should control the same lights.
-          default: []
-          selector:
-            entity:
-              filter:
-                - domain: scene
-              multiple: true
-        room_3_earliest_start:
-          name: Earliest start
-          description: The lights go on at this time at the earliest, and only after sunset.
-          default: "22:15:00"
-          selector:
-            time:
-        room_3_latest_start:
-          name: Latest start
-          description: The lights go on at this time at the latest, unless the sun is still up.
-          default: "22:45:00"
-          selector:
-            time:
-        room_3_min_duration:
-          name: Shortest duration
-          description: The lights stay on for at least this long.
-          default: 10
-          selector:
-            number:
-              min: 1
-              max: 360
-              unit_of_measurement: min
-        room_3_max_duration:
-          name: Longest duration
-          description: The lights stay on for at most this long.
-          default: 25
-          selector:
-            number:
-              min: 1
-              max: 360
-              unit_of_measurement: min
+    rooms:
+      name: Rooms
+      description: >-
+        Add as many rooms as you like, e.g. a kitchen from 18:00 to 18:45 for 30 to 60 minutes. If the times of
+        two rooms overlap, the first one in the list goes first. The lights only go on after sunset, so they may go on later than the latest start.
+      selector:
+        object:
+          multiple: true
+          label_field: name
+          fields:
+            name:
+              label: Name
+              required: true
+              selector:
+                text:
+            scenes:
+              label: Scenes (one is picked every day, all should control the same lights)
+              required: true
+              selector:
+                entity:
+                  filter:
+                    - domain: scene
+                  multiple: true
+            earliest_start:
+              label: Earliest start
+              required: true
+              selector:
+                time:
+            latest_start:
+              label: Latest start
+              required: true
+              selector:
+                time:
+            min_duration:
+              label: Shortest duration
+              required: true
+              selector:
+                number:
+                  min: 1
+                  max: 360
+                  unit_of_measurement: min
+            max_duration:
+              label: Longest duration
+              required: true
+              selector:
+                number:
+                  min: 1
+                  max: 360
+                  unit_of_measurement: min
 
 # A run lasts as long as the lights of a room are on. The Vacation Motion Alarm relies on that.
 mode: single
@@ -185,22 +100,7 @@ triggers:
 
 variables:
   vacation_mode: !input vacation_mode
-  rooms:
-    - scenes: !input room_1_scenes
-      earliest: !input room_1_earliest_start
-      latest: !input room_1_latest_start
-      min_duration: !input room_1_min_duration
-      max_duration: !input room_1_max_duration
-    - scenes: !input room_2_scenes
-      earliest: !input room_2_earliest_start
-      latest: !input room_2_latest_start
-      min_duration: !input room_2_min_duration
-      max_duration: !input room_2_max_duration
-    - scenes: !input room_3_scenes
-      earliest: !input room_3_earliest_start
-      latest: !input room_3_latest_start
-      min_duration: !input room_3_min_duration
-      max_duration: !input room_3_max_duration
+  rooms: !input rooms
   # The scene for right now, or "", and the timestamp when it ends.
   plan: >-
     {% macro random(seed, max) %}{{ seed | md5 | int(0, 16) % (max + 1) }}{% endmacro %}
@@ -208,8 +108,8 @@ variables:
     {% set found = namespace(scene='', end=0) %}
     {% if state_attr('sun.sun', 'elevation') | float(0) < 0 %}
       {% for room in rooms if room.scenes %}
-        {% set earliest = room.earliest.split(':') %}
-        {% set latest = room.latest.split(':') %}
+        {% set earliest = room.earliest_start.split(':') %}
+        {% set latest = room.latest_start.split(':') %}
         {% set earliest = earliest[0] | int * 60 + earliest[1] | int %}
         {% set latest = latest[0] | int * 60 + latest[1] | int %}
         {% set shortest = room.min_duration | int %}

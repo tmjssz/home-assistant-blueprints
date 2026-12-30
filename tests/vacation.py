@@ -18,6 +18,18 @@ ALARM = "tmjssz/vacation-motion-alarm.yaml"
 ROOMS = ["kitchen", "living", "bedroom"]
 
 
+def room(name, earliest, latest, shortest, longest):
+    """A room for the input of the vacation lights."""
+    return {
+        "name": name,
+        "scenes": [f"scene.{name}_bright", f"scene.{name}_cozy"],
+        "earliest_start": f"{earliest}:00",
+        "latest_start": f"{latest}:00",
+        "min_duration": shortest,
+        "max_duration": longest,
+    }
+
+
 class Vacation:
     def __init__(self, home):
         self.home = home
@@ -82,10 +94,11 @@ class Vacation:
     def lights_inputs(**inputs):
         return {
             "vacation_mode": MODE,
-            **{
-                f"room_{index}_scenes": [f"scene.{room}_bright", f"scene.{room}_cozy"]
-                for index, room in enumerate(ROOMS, 1)
-            },
+            "rooms": [
+                room("kitchen", "18:00", "18:45", 30, 60),
+                room("living", "20:00", "20:30", 60, 90),
+                room("bedroom", "22:15", "22:45", 10, 25),
+            ],
             **inputs,
         }
 

@@ -1,7 +1,7 @@
 """Behaviour of the vacation lights."""
 
 import pytest
-from vacation import ROOMS, Vacation
+from vacation import ROOMS, Vacation, room
 
 
 @pytest.fixture
@@ -17,11 +17,8 @@ def at(when, mode=True):
     return pytest.mark.parametrize("vacation", [(when, mode)], indirect=True)
 
 
-NO_OTHER_ROOMS = {"room_2_scenes": [], "room_3_scenes": []}
-
-
-async def test_a_week_with_the_default_times(vacation):
-    """Every evening the three rooms in this order, at the documented times."""
+async def test_a_week(vacation):
+    """Every evening the three rooms in this order, within their times."""
     await vacation.start()
     days = []
     for _ in range(7):
@@ -56,35 +53,25 @@ async def test_waits_for_sunset(vacation):
 
 @at("2026-12-01T03:00")
 async def test_goes_off_at_sunrise(vacation):
-    await vacation.start(
-        room_1_earliest_start="07:00:00", room_1_latest_start="07:00:00",
-        room_1_min_duration=300, room_1_max_duration=300, **NO_OTHER_ROOMS,
-    )
-    ((room, start, minutes),) = await vacation.evening("12:00")
-    assert (room, start) == ("kitchen", 7 * 60)
+    await vacation.start(rooms=[room("kitchen", "07:00", "07:00", 300, 300)])
+    ((name, start, minutes),) = await vacation.evening("12:00")
+    assert (name, start) == ("kitchen", 7 * 60)
     assert 45 <= minutes <= 65  # Sunrise is at 07:55
 
 
 @at("2026-12-01T21:00")
 async def test_plan_goes_on_after_midnight(vacation):
-    await vacation.start(
-        room_1_earliest_start="23:50:00", room_1_latest_start="00:10:00",
-        room_1_min_duration=40, room_1_max_duration=40, **NO_OTHER_ROOMS,
-    )
+    await vacation.start(rooms=[room("kitchen", "23:50", "00:10", 40, 40)])
     for _ in range(4):
-        ((room, start, minutes),) = await vacation.evening("03:00")
-        assert (room, minutes) == ("kitchen", 40)
+        ((name, start, minutes),) = await vacation.evening("03:00")
+        assert (name, minutes) == ("kitchen", 40)
         assert start >= 23 * 60 + 50 or start <= 10
 
 
 async def test_overlapping_rooms_go_one_after_another(vacation):
-    fixed = {}
-    for room, time, duration in ((1, "18:00:00", 60), (2, "18:30:00", 60)):
-        fixed |= {
-            f"room_{room}_earliest_start": time, f"room_{room}_latest_start": time,
-            f"room_{room}_min_duration": duration, f"room_{room}_max_duration": duration,
-        }
-    await vacation.start(**fixed, room_3_scenes=[])
+    await vacation.start(
+        rooms=[room("kitchen", "18:00", "18:00", 60, 60), room("living", "18:30", "18:30", 60, 60)]
+    )
     (kitchen, living) = await vacation.evening()
     assert kitchen == ("kitchen", 18 * 60, 60)
     assert living[0] == "living"
@@ -92,8 +79,19 @@ async def test_overlapping_rooms_go_one_after_another(vacation):
     assert living[1] + living[2] == 19 * 60 + 30
 
 
+async def test_more_than_three_rooms(vacation):
+    """The same room can also be in the list more than once."""
+    names = ["kitchen", "living", "kitchen", "bedroom", "living", "bedroom"]
+    await vacation.start(
+        rooms=[room(name, f"{hour}:00", f"{hour}:20", 10, 30) for hour, name in enumerate(names, 17)]
+    )
+    evening = await vacation.evening()
+    assert [name for name, _, _ in evening] == names
+    assert [start // 60 for _, start, _ in evening] == [17, 18, 19, 20, 21, 22]
+
+
 async def test_longest_duration_below_the_shortest(vacation):
-    await vacation.start(room_1_min_duration=20, room_1_max_duration=10, **NO_OTHER_ROOMS)
+    await vacation.start(rooms=[room("kitchen", "18:00", "18:45", 20, 10)])
     ((_, _, minutes),) = await vacation.evening()
     assert minutes == 20
 
