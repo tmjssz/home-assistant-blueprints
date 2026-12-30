@@ -5,7 +5,7 @@ blueprint:
 
     ⚠️ The button has to be paired with Home Assistant through **ZHA** (Zigbee Home Automation). Buttons connected to a Hue Bridge don't work.
 
-    ℹ️ **Version**: 2026.12.4
+    ℹ️ **Version**: 2026.12.5
 
     🐈‍⬛ **GitHub**: https://github.com/tmjssz/home-assistant-blueprints
 
@@ -16,13 +16,14 @@ blueprint:
     - Start cycle with the last active scene and reset to the first one on the next button press
     - Smoothly brighten the lights that are on while holding the button (at maximum brightness they blink briefly and then start over from the minimum if you keep holding), or turn off all lights on long button press
     - Dim a light outside the area (e.g. a decoration light) with a long press while the area is off
+    - Use several buttons for the same area
     - Custom actions
 
     ## How to use
 
-    1. Select the **button device** that will be used to cycle through the scenes.
+    1. Select one or more **button devices** that will be used to cycle through the scenes.
     2. Choose the **area** that contains the lights you want to control with the button.
-    3. Define a **counter helper** to store the number of clicks in a row for the selected button.
+    3. Define a **counter helper** to store the number of clicks in a row for the selected buttons.
     4. Select the **scenes** you want to cycle through on button press.
     5. Optionally update the default value for the **button press timeout**.
     6. Choose whether to start the cycle with the **first scene** or the **last active scene** when the lights are off.
@@ -35,8 +36,8 @@ blueprint:
 
   input:
     button:
-      name: Button
-      description: This button will be used to cycle through the scenes. Only Philips Hue Smart buttons paired through ZHA are supported, not those connected to a Hue Bridge.
+      name: Buttons
+      description: These buttons will be used to cycle through the scenes. With several buttons, all of them do the same. Only Philips Hue Smart buttons paired through ZHA are supported, not those connected to a Hue Bridge.
       selector:
         device:
           entity:
@@ -52,7 +53,7 @@ blueprint:
             - integration: zha
               model: ROM001
               manufacturer: Philips
-          multiple: false
+          multiple: true
     target_area:
       name: Area
       description: This area's lights will be controlled by the button.
@@ -191,33 +192,34 @@ blueprint:
       selector:
         action:
 
+# Device triggers only take a single device, so this listens to the events that ZHA fires for them.
+# The condition below picks the selected buttons.
 trigger:
-  - device_id: !input button
-    domain: zha
-    platform: device
-    type: remote_button_short_release
-    subtype: turn_on
+  - platform: event
+    event_type: zha_event
+    event_data:
+      command: on_short_release
     id: Single press
-  - device_id: !input button
-    domain: zha
-    platform: device
-    type: remote_button_long_press
-    subtype: turn_on
+  - platform: event
+    event_type: zha_event
+    event_data:
+      command: on_hold
     id: Continuously pressed
-  - device_id: !input button
-    domain: zha
-    platform: device
-    type: remote_button_double_press
-    subtype: turn_on
+  - platform: event
+    event_type: zha_event
+    event_data:
+      command: on_double_press
     id: Double press
-  - device_id: !input button
-    domain: zha
-    platform: device
-    type: remote_button_triple_press
-    subtype: turn_on
+  - platform: event
+    event_type: zha_event
+    event_data:
+      command: on_triple_press
     id: Triple press
 
-condition: []
+condition:
+  - condition: template
+    value_template: "{{ trigger.event.data.device_id in buttons }}"
+    alias: Check if one of the selected buttons was pressed
 
 action:
   - choose:
@@ -347,17 +349,17 @@ action:
                   - repeat:
                       sequence:
                         - wait_for_trigger:
-                            - device_id: !input button
-                              domain: zha
-                              platform: device
-                              type: remote_button_long_press
-                              subtype: turn_on
+                            - platform: event
+                              event_type: zha_event
+                              event_data:
+                                device_id: "{{ trigger.event.data.device_id }}"
+                                command: on_hold
                               id: hold
-                            - device_id: !input button
-                              domain: zha
-                              platform: device
-                              type: remote_button_long_release
-                              subtype: turn_on
+                            - platform: event
+                              event_type: zha_event
+                              event_data:
+                                device_id: "{{ trigger.event.data.device_id }}"
+                                command: on_long_release
                               id: release
                           timeout:
                             seconds: "{{ dim_hold_timeout }}"
@@ -412,11 +414,11 @@ action:
                             # Stay at the minimum brightness for a moment before dimming up again, so there
                             # is enough time to release the button there.
                             - wait_for_trigger:
-                                - device_id: !input button
-                                  domain: zha
-                                  platform: device
-                                  type: remote_button_long_release
-                                  subtype: turn_on
+                                - platform: event
+                                  event_type: zha_event
+                                  event_data:
+                                    device_id: "{{ trigger.event.data.device_id }}"
+                                    command: on_long_release
                               timeout:
                                 seconds: "{{ dim_floor_pause }}"
                               continue_on_timeout: true
@@ -458,17 +460,17 @@ action:
                         - repeat:
                             sequence:
                               - wait_for_trigger:
-                                  - device_id: !input button
-                                    domain: zha
-                                    platform: device
-                                    type: remote_button_long_press
-                                    subtype: turn_on
+                                  - platform: event
+                                    event_type: zha_event
+                                    event_data:
+                                      device_id: "{{ trigger.event.data.device_id }}"
+                                      command: on_hold
                                     id: hold
-                                  - device_id: !input button
-                                    domain: zha
-                                    platform: device
-                                    type: remote_button_long_release
-                                    subtype: turn_on
+                                  - platform: event
+                                    event_type: zha_event
+                                    event_data:
+                                      device_id: "{{ trigger.event.data.device_id }}"
+                                      command: on_long_release
                                     id: release
                                 timeout:
                                   seconds: "{{ dim_hold_timeout }}"
@@ -520,11 +522,11 @@ action:
                                   brightness: 255
                                   transition: "{{ dim_blink_ms / 1000 }}"
                               - wait_for_trigger:
-                                  - device_id: !input button
-                                    domain: zha
-                                    platform: device
-                                    type: remote_button_long_release
-                                    subtype: turn_on
+                                  - platform: event
+                                    event_type: zha_event
+                                    event_data:
+                                      device_id: "{{ trigger.event.data.device_id }}"
+                                      command: on_long_release
                                 timeout:
                                   milliseconds: "{{ dim_blink_ms }}"
                                 continue_on_timeout: true
@@ -535,17 +537,17 @@ action:
                                   - stop: Button released at maximum brightness
                         # Start over from the darkest brightness only if the button is still held.
                         - wait_for_trigger:
-                            - device_id: !input button
-                              domain: zha
-                              platform: device
-                              type: remote_button_long_press
-                              subtype: turn_on
+                            - platform: event
+                              event_type: zha_event
+                              event_data:
+                                device_id: "{{ trigger.event.data.device_id }}"
+                                command: on_hold
                               id: hold
-                            - device_id: !input button
-                              domain: zha
-                              platform: device
-                              type: remote_button_long_release
-                              subtype: turn_on
+                            - platform: event
+                              event_type: zha_event
+                              event_data:
+                                device_id: "{{ trigger.event.data.device_id }}"
+                                command: on_long_release
                               id: release
                           timeout:
                             seconds: "{{ dim_hold_timeout }}"
@@ -569,6 +571,9 @@ action:
 mode: single
 max_exceeded: silent
 variables:
+  button: !input "button"
+  # A single button isn't a list in automations from before 2026.12.5.
+  buttons: "{{ [button] if button is string else button }}"
   target_area: !input "target_area"
   scene_state_counter_helper: !input "scene_state_counter_helper"
   scenes_default: !input "scenes_default"

@@ -1,4 +1,4 @@
-"""Runs the blueprints in a real Home Assistant core with fake lights and a fake button.
+"""Runs the blueprints in a real Home Assistant core with fake lights and button events.
 
 Plain Home Assistant instead of pytest-homeassistant-custom-component, because
 that package is tied to one Home Assistant release and lags behind.
@@ -6,30 +6,22 @@ that package is tied to one Home Assistant release and lags behind.
 
 import asyncio
 import shutil
-import sys
 import time
 from pathlib import Path
-from types import MappingProxyType
 
 import pytest
 from homeassistant import loader
 from homeassistant.bootstrap import async_load_base_functionality
 from homeassistant.components.light import ColorMode, LightEntity, LightEntityFeature
-from homeassistant.config_entries import ConfigEntries, ConfigEntry
+from homeassistant.config_entries import ConfigEntries
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import area_registry as ar
-from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 
 TESTS = Path(__file__).parent
 BLUEPRINTS = TESTS.parent / "automations"
-
-# Home Assistant imports custom integrations from this package. Importing it here
-# makes every instance find the fake ZHA integration instead of the built-in one.
-sys.path.insert(0, str(TESTS))
-import custom_components  # noqa: E402, F401
 
 
 class FakeLight(LightEntity):
@@ -181,17 +173,3 @@ async def home(tmp_path, caplog):
         )
     ]
     assert not problems, problems
-
-
-@pytest.fixture
-def button(home):
-    """The device ID of a fake Hue Smart button."""
-    entry = ConfigEntry(
-        data={}, discovery_keys=MappingProxyType({}), domain="zha", minor_version=1, options={},
-        source="user", subentries_data=None, title="ZHA", unique_id=None, version=1,
-    )
-    home.hass.config_entries._entries[entry.entry_id] = entry
-    return dr.async_get(home.hass).async_get_or_create(
-        config_entry_id=entry.entry_id, identifiers={("zha", "button")},
-        manufacturer="Signify Netherlands B.V.", model="ROM001",
-    ).id
