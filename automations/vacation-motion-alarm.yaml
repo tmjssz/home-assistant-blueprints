@@ -1,0 +1,188 @@
+blueprint:
+  name: 🚨 Vacation Motion Alarm
+  description: |
+    Get a message when there is motion at home while you're away, and a summary once it is quiet again.
+
+    ℹ️ **Version**: 2026.12.0
+
+    🐈‍⬛ **GitHub**: https://github.com/tmjssz/home-assistant-blueprints
+
+    ## ✨ Features
+
+    - Runs your own actions on motion, e.g. a notification
+    - More motion during an alarm is counted for the summary instead of starting another alarm
+    - Turns on a scene if it's dark and turns it off again after the alarm
+    - Can be paused with a timer
+    - Works together with the **Vacation Lights** blueprint
+
+    ## How to use
+
+    1. Select or create an **input boolean** that turns vacation mode on and off.
+    2. Select the **motion sensor**.
+    3. Define the **actions on motion**, e.g. a notification. They can use these variables:
+        - `begin`: timestamp of the first motion, e.g. `{{ begin | timestamp_custom('%H:%M') }}`
+        - `light`: whether the alarm turns on the scene
+    4. Optionally define the **actions for the summary**. They can also use these variables:
+        - `end`: timestamp of the end of the last motion, or of the summary if there is still motion
+        - `quiet`: whether it is quiet again. If not, the alarm ended because of its longest duration.
+        - `count`: how many times there was motion
+        - `seconds`: how long there was motion in total
+    5. Optionally select a **scene**, a **pause timer** and the automation made with the **Vacation Lights** blueprint.
+
+  domain: automation
+  author: Tim-Jonas Schwarz
+  source_url: https://github.com/tmjssz/home-assistant-blueprints/blob/main/automations/vacation-motion-alarm.yaml
+  homeassistant:
+    min_version: 2025.7.0
+
+  input:
+    vacation_mode:
+      name: Vacation mode
+      description: Select or create an [input boolean](https://www.home-assistant.io/integrations/input_boolean/). There is only an alarm while it is **ON**. If you turn it off during an alarm, there is no summary and the light stays on.
+      selector:
+        entity:
+          filter:
+            domain: input_boolean
+    motion_sensor:
+      name: Motion sensor
+      description: An alarm starts when this [binary sensor](https://www.home-assistant.io/integrations/binary_sensor/) turns on.
+      selector:
+        entity:
+          filter:
+            domain: binary_sensor
+    motion_actions:
+      name: Actions on motion
+      description: What to do when an alarm starts, e.g. send a notification. The alarm goes on if they fail, e.g. without a connection.
+      selector:
+        action:
+    summary_actions:
+      name: Actions for the summary (optional)
+      description: What to do when the alarm is over, e.g. send another notification.
+      default: []
+      selector:
+        action:
+    quiet_minutes:
+      name: Quiet time
+      description: The alarm is over after this time without motion.
+      default: 5
+      selector:
+        number:
+          min: 1
+          max: 60
+          unit_of_measurement: min
+    max_minutes:
+      name: Longest duration
+      description: The alarm is over after about this time, even if there is still motion. The next motion starts a new one.
+      default: 30
+      selector:
+        number:
+          min: 1
+          max: 240
+          unit_of_measurement: min
+    pause_timer:
+      name: Pause timer (optional)
+      description: Select or create a [timer helper](https://www.home-assistant.io/integrations/timer/). There is no alarm and no summary while it runs. Start it e.g. with a button in the notification.
+      default: ""
+      selector:
+        entity:
+          filter:
+            domain: timer
+    light:
+      name: "Light (optional)"
+      icon: mdi:lightbulb
+      collapsed: true
+      input:
+        alarm_scene:
+          name: Scene
+          description: Turned on when an alarm starts while the sun is below the horizon. All its entities are turned off after the alarm.
+          default: ""
+          selector:
+            entity:
+              filter:
+                domain: scene
+        lights_automation:
+          name: Vacation Lights automation
+          description: The automation made with the **Vacation Lights** blueprint. While it has the lights of a room on, the alarm doesn't touch the lights.
+          default: ""
+          selector:
+            entity:
+              filter:
+                domain: automation
+
+# Motion during a run is counted for the summary instead of starting another alarm.
+mode: single
+max_exceeded: silent
+
+triggers:
+  - trigger: state
+    entity_id: !input motion_sensor
+    from: "off"
+    to: "on"
+
+variables:
+  motion_sensor: !input motion_sensor
+  pause_timer: !input pause_timer
+  quiet_minutes: !input quiet_minutes
+  max_minutes: !input max_minutes
+  alarm_scene: !input alarm_scene
+  lights_automation: !input lights_automation
+
+conditions:
+  - condition: state
+    entity_id: !input vacation_mode
+    state: "on"
+  - "{{ not pause_timer or is_state(pause_timer, 'idle') }}"
+
+actions:
+  - variables:
+      begin: "{{ now().timestamp() }}"
+      end: "{{ begin }}"
+      motion_since: "{{ begin }}"
+      count: 1
+      seconds: 0
+      quiet: false
+      still_motion: false
+      # A run of the Vacation Lights lasts as long as the lights of a room are on.
+      light: >-
+        {{ alarm_scene != '' and is_state('sun.sun', 'below_horizon')
+           and not (lights_automation and state_attr(lights_automation, 'current') | int(0) > 0) }}
+  - sequence: !input motion_actions
+    continue_on_error: true
+  - if: "{{ light }}"
+    then:
+      - action: scene.turn_on
+        continue_on_error: true
+        target:
+          entity_id: "{{ alarm_scene }}"
+  - repeat:
+      sequence:
+        - wait_template: "{{ not is_state(motion_sensor, 'on') }}"
+          timeout:
+            minutes: "{{ max_minutes }}"
+        - variables:
+            still_motion: "{{ not wait.completed }}"
+            end: "{{ now().timestamp() }}"
+            seconds: "{{ seconds + end - motion_since }}"
+        - wait_template: "{{ is_state(motion_sensor, 'on') }}"
+          timeout:
+            minutes: "{{ quiet_minutes }}"
+        - variables:
+            quiet: "{{ not wait.completed }}"
+            count: "{{ count + (0 if quiet or still_motion else 1) }}"
+            motion_since: "{{ now().timestamp() }}"
+      until: "{{ quiet or still_motion or now().timestamp() - begin > max_minutes * 60 }}"
+  # Someone who turns vacation mode off is home and needs the light.
+  - condition: state
+    entity_id: !input vacation_mode
+    state: "on"
+  - if: "{{ light and not (lights_automation and state_attr(lights_automation, 'current') | int(0) > 0) }}"
+    then:
+      - action: homeassistant.turn_off
+        continue_on_error: true
+        target:
+          entity_id: "{{ state_attr(alarm_scene, 'entity_id') }}"
+  - condition: template
+    value_template: "{{ not pause_timer or is_state(pause_timer, 'idle') }}"
+  - variables:
+      end: "{{ end if quiet else now().timestamp() }}"
+  - sequence: !input summary_actions
